@@ -16,7 +16,7 @@ import { useVisibilityOnce } from '../hooks/useVisibilityOnce'
 import { ensurePosterProgress, getPosterProgressSnapshot, getPosterTimeLeftSnapshot, subscribePosterProgress } from '../services/posterProgress'
 import { isMobileWebViewport } from '../platform/mobileWeb'
 import { getJellyfinPosterEpisodeSummaryForMedia, type PosterEpisodeSummary } from '../services/posterEpisodeSummary'
-import { getPosterArtworkCandidate, getPosterEpisodeSegmentCount, getPosterFadeAppearance, getPosterVisibleDetails, POSTER_RATING_CAPTION_CLASS, POSTER_RATING_CAPTION_STAR_CLASS } from '../services/posterLayout'
+import { getPosterArtworkCandidate, getPosterEpisodeSegmentCount, getPosterFadeAppearance, getPosterVisibleDetails, isPosterArtworkReady, POSTER_RATING_CAPTION_CLASS, POSTER_RATING_CAPTION_STAR_CLASS } from '../services/posterLayout'
 import { loadAmbientColor, type AmbientColor } from '../services/ambientColor'
 import { isInLocalWatchlist, subscribeLocalWatchlist } from '../services/localWatchlist'
 import { PosterBottomStack } from './media/PosterBottomStack'
@@ -185,7 +185,6 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
   const [providerEpisodeSummaryResolved, setProviderEpisodeSummaryResolved] = useState(false)
   const [resolvedGenre, setResolvedGenre] = useState<string | undefined>(undefined)
   const [loadedPosterArtworkUrl, setLoadedPosterArtworkUrl] = useState('')
-  const [loadedPosterLogoUrl, setLoadedPosterLogoUrl] = useState('')
   const [resolvedCleanPosterKey, setResolvedCleanPosterKey] = useState('')
   const [resolvedProviderArtworkKey, setResolvedProviderArtworkKey] = useState('')
   // Provider artwork is enrichment, not a prerequisite for a usable card.
@@ -1015,9 +1014,6 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
     revealLoadedArtwork(event)
     setLoadedPosterArtworkUrl(url)
   }
-  const handlePosterLogoLoad = (event: React.SyntheticEvent<HTMLImageElement>, url = event.currentTarget.currentSrc || event.currentTarget.src) => {
-    setLoadedPosterLogoUrl(url)
-  }
   const posterBackgroundClass = 'bg-black'
   const logoUrl = pickWorkingUrl(customArt.logo, resolvedCustomArt.logo, resolvedLogo, cleanTmdbLogo, initialArtItem.logo)
   const posterFadeVisible = posterOverlay.enabled || Boolean(logoUrl)
@@ -1068,7 +1064,7 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
   const posterBottomStack = (className = '') => <PosterBottomStack
     className={`poster-bottom-stack--${posterOverlay.contentAlignment} ${className}`}
     logo={posterLogoUrl
-      ? <img src={cachedImage(posterLogoUrl)} alt="" aria-hidden="true" className="max-h-10 max-w-[72%] object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,.8)] sm:max-h-16" loading="eager" onLoad={(event) => handlePosterLogoLoad(event, posterLogoUrl)} onError={(event) => handleImageError(event, posterLogoUrl)} />
+      ? <img src={cachedImage(posterLogoUrl)} alt="" aria-hidden="true" className="max-h-10 max-w-[72%] object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,.8)] sm:max-h-16" loading={isVisible ? 'eager' : 'lazy'} decoding="async" onError={(event) => handleImageError(event, posterLogoUrl)} />
       : resolvedCleanPosterKey === posterAssetKey && resolvedProviderArtworkKey === posterAssetKey
         ? <h3 className="max-w-[88%] text-[10px] font-extrabold uppercase leading-tight tracking-[.12em] text-white drop-shadow-[0_2px_8px_rgba(0,0,0,.95)] sm:text-sm" style={{ textAlign: posterOverlay.contentAlignment }}>{displayItem.title}</h3>
         : undefined}
@@ -1078,13 +1074,8 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
   />
   const needsPosterEpisodeSummary = posterOverlay.enabled && displayItem.type === 'series'
     && (posterOverlay.showEpisodes || posterOverlay.showEpisodesWatched || posterOverlay.showNextEpisode || (posterOverlay.showProgress && posterOverlay.splitEpisodeProgress))
-  const isPosterCompositionReady = (art?: string, logo?: string) => Boolean(
-    // Reveal as soon as the actual artwork and title logo are decoded.
-    // The artwork tint is decorative and falls back to a neutral fade while
-    // its asynchronous color sample is pending.
-    (!art || loadedPosterArtworkUrl === art)
-    && (!logo || loadedPosterLogoUrl === logo),
-  )
+  // Keep the stale/placeholder artwork covered until the selected art itself
+  // is ready, but do not make a poster wait on its optional transparent logo.
   const landscapeBackdrop = backdropUrl
   const markImageFailed = (url?: string) => {
     if (!url) return
@@ -1369,7 +1360,7 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
           {expanded && !posterOverlay.enabled && <div className="absolute inset-x-4 bottom-4 z-10">
             {cinematicLogo ? <img src={cachedImage(cinematicLogo)} alt={displayItem.title} className="mb-1 max-h-16 max-w-[55%] object-contain object-left drop-shadow-xl" /> : <h3 className="truncate text-base font-black text-white drop-shadow-xl">{displayItem.title}</h3>}
           </div>}
-          {!expanded && !nativeTrailerVisible && !isPosterCompositionReady(cinematicPoster, cinematicFeature ? cinematicLogo : posterLogoUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
+          {!expanded && !nativeTrailerVisible && !isPosterArtworkReady(cinematicPoster, loadedPosterArtworkUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
         </div>
         {posterOverlay.showRatingBelow && ratingStr && <p className={`${POSTER_RATING_CAPTION_CLASS} pl-1`}><svg className={POSTER_RATING_CAPTION_STAR_CLASS} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>{ratingStr}</p>}
         <div className={`absolute top-full grid transition-[grid-template-rows,opacity] duration-300 ${cinematicRanked ? 'left-[calc(var(--cinematic-special-height)*0.26)] w-[min(38vw,38rem)]' : 'left-0 w-full'} ${expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
@@ -1395,7 +1386,6 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
     // poster layout. Feature cards always prefer textless TMDB artwork before
     // falling back to catalog art or a backdrop.
     const featureArt = posterArtworkUrl
-    const featureLogo = posterLogoUrl
     const featureTrailer = hoverPreviewOpen && hoverTrailer ? hoverTrailer : null
     const featureUsesNativeTrailer = Boolean(featureTrailer && useNativeTrailerPlayer)
     const featureTrailerVisible = featureUsesNativeTrailer ? nativeTrailerVisible : Boolean(featureTrailer)
@@ -1455,7 +1445,7 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
           {posterOverlay.enabled && posterProgressRing}
           {posterWatchedLine}
           {!nativeTrailerVisible && posterBottomStack()}
-          {!nativeTrailerVisible && !isPosterCompositionReady(featureArt, featureLogo) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
+          {!nativeTrailerVisible && !isPosterArtworkReady(featureArt, loadedPosterArtworkUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
         </div>
         {posterOverlay.showRatingBelow && ratingStr && <p className={`${POSTER_RATING_CAPTION_CLASS} pl-1`}><svg className={POSTER_RATING_CAPTION_STAR_CLASS} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>{ratingStr}</p>}
       </button>
@@ -1521,7 +1511,7 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
 
           {/* In-progress bar (landscape) */}
           {!posterOverlay.enabled && showPosterProgress && <div className="poster-progress-indicator" role="progressbar" aria-label="Playback progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(progressPct!, 100))}><div className="poster-progress-indicator__value" style={{ width: `${Math.min(progressPct!, 100)}%` }} /></div>}
-          {!isPosterCompositionReady(landscapeArtwork, posterLogoUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
+          {!isPosterArtworkReady(landscapeArtwork, loadedPosterArtworkUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
 
           {/* Media Info Overlay */}
           {!posterOverlay.enabled && <div className="absolute bottom-3 left-3 right-3 flex flex-col gap-1">
@@ -1725,7 +1715,7 @@ function MediaCard({ item, cardIndex, layout = 'poster', disableArtOverride = fa
           <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-amber-500/90 text-black text-tag font-bold z-20">metadata fallback</div>
         )}
         {posterOverlay.enabled && posterProgressRing}
-        {!inlineTrailerPreview && !isPosterCompositionReady(posterArtworkUrl, posterLogoUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
+        {!inlineTrailerPreview && !isPosterArtworkReady(posterArtworkUrl, loadedPosterArtworkUrl) && <div aria-hidden="true" className="absolute inset-0 z-[60] bg-black" />}
       </div>
       {posterOverlay.showRatingBelow && ratingStr && <p className={`${POSTER_RATING_CAPTION_CLASS} ${ranked ? rankedNumberSlotClass : 'pl-1'}`} aria-label={`Rating ${ratingStr} out of 10`}><svg className={POSTER_RATING_CAPTION_STAR_CLASS} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>{ratingStr}</p>}
       {!fixedHome && <>

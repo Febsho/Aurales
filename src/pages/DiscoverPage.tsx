@@ -123,32 +123,9 @@ function DiscoverPosterWatchMark({ item, rating, logo }: { item: SearchResult; r
   const markerRef = useRef<HTMLSpanElement>(null)
   const visible = useVisibilityOnce(markerRef, { rootMargin: '240px' })
   const [watched, setWatched] = useState(false)
-  const [watchedResolved, setWatchedResolved] = useState(false)
-  const [progressResolved, setProgressResolved] = useState(false)
-  const [episodeSummaryResolved, setEpisodeSummaryResolved] = useState(false)
-  const [posterDetailsFallbackReady, setPosterDetailsFallbackReady] = useState(false)
   const [episodeSummary, setEpisodeSummary] = useState<PosterEpisodeSummary | ProviderWatchedEpisodeSummary | undefined>()
   const certificationKey = `${item.type}:${item.tmdbId || item.id}`
   const [resolvedCertification, setResolvedCertification] = useState<{ key: string; value?: string }>()
-  useEffect(() => {
-    setPosterDetailsFallbackReady(false)
-    if (!visible) return
-    // A connected service can stall indefinitely. Keep the poster itself from
-    // disappearing forever; unresolved status fields stay absent until they
-    // have real data, while the artwork and available details can render.
-    const timer = window.setTimeout(() => {
-      const poster = markerRef.current?.closest<HTMLElement>('.discover-poster-fade')
-      if (poster) {
-        poster.dataset.posterDetailsFallbackReady = 'true'
-        poster.dataset.posterStatusReady = 'true'
-      }
-      setPosterDetailsFallbackReady(true)
-      window.dispatchEvent(new Event('aurales:discover-poster-status-ready'))
-    }, 4_000)
-    return () => window.clearTimeout(timer)
-  }, [item.id, visible])
-  const needsCertificationResolution = showCertification && !item.certification && visible
-    && resolvedCertification?.key !== certificationKey
   useEffect(() => {
     if (!showCertification || item.certification || !visible || resolvedCertification?.key === certificationKey) return
     let cancelled = false
@@ -160,51 +137,12 @@ function DiscoverPosterWatchMark({ item, rating, logo }: { item: SearchResult; r
     })().catch(() => { if (!cancelled) setResolvedCertification({ key: certificationKey }) })
     return () => { cancelled = true }
   }, [certificationKey, item, item.anilistId, item.certification, item.id, item.imdbId, item.malId, item.tmdbId, item.tvdbId, item.type, resolvedCertification?.key, showCertification, visible])
-  useLayoutEffect(() => {
-    if (!visible) return
-    const needsProgressResolution = showProgress || showTimeLeft
-    const poster = markerRef.current?.closest<HTMLElement>('.discover-poster-fade')
-    if (!showWatched && !needsProgressResolution && !needsEpisodeSummary && !needsCertificationResolution) {
-      setWatchedResolved(true)
-      setProgressResolved(true)
-      setEpisodeSummaryResolved(true)
-      if (poster) {
-        poster.dataset.posterStatusReady = 'true'
-        window.dispatchEvent(new Event('aurales:discover-poster-status-ready'))
-      }
-      return
-    }
-    if (showWatched) setWatchedResolved(false)
-    if (needsProgressResolution) setProgressResolved(false)
-    if (needsEpisodeSummary) setEpisodeSummaryResolved(false)
-    if (!poster) return
-    delete poster.dataset.posterStatusReady
-    delete poster.dataset.posterDetailsFallbackReady
-    const artwork = poster.querySelector<HTMLImageElement>('img[data-discover-media-key]')
-    const currentArtworkUrl = artwork && (artwork.currentSrc || artwork.src)
-    const sameArtworkAlreadyLoaded = artwork?.dataset.artworkLoaded === 'true'
-      && artwork.dataset.artworkLoadedUrl === currentArtworkUrl
-    if (artwork && !sameArtworkAlreadyLoaded) {
-      delete artwork.dataset.artworkLoaded
-      delete artwork.dataset.artworkLoadedUrl
-      artwork.dataset.artworkLoadedPending = 'true'
-    }
-  }, [visible, item.id, item.type, primaryProgressProvider, isCachedWatched, sources,
-    showWatched, showProgress, showTimeLeft, needsEpisodeSummary, needsCertificationResolution])
   useEffect(() => {
-    if ((!showProgress && !showTimeLeft) || !visible) {
-      setProgressResolved(true)
-      return
-    }
-    let cancelled = false
-    setProgressResolved(false)
-    void ensurePosterProgress().finally(() => { if (!cancelled) setProgressResolved(true) })
-    return () => { cancelled = true }
+    if (visible && (showProgress || showTimeLeft)) void ensurePosterProgress().catch(() => undefined)
   }, [showProgress, showTimeLeft, visible])
   useEffect(() => {
     if (!showWatched || !visible) {
       setWatched(false)
-      setWatchedResolved(true)
       return
     }
     // The local cache contains Jellyfin watched state as well as playback
@@ -212,27 +150,22 @@ function DiscoverPosterWatchMark({ item, rating, logo }: { item: SearchResult; r
     // selection, matching the ordinary Home poster cards.
     if (localWatchDataEnabled && isCachedWatched) {
       setWatched(true)
-      setWatchedResolved(true)
       return
     }
     let cancelled = false
     setWatched(false)
-    setWatchedResolved(false)
     void isWatchedFromProviders(searchResultToLookup(item), sources, watchProgress)
       .then((result) => { if (!cancelled) setWatched(result) })
       .catch(() => { if (!cancelled) setWatched(false) })
-      .finally(() => { if (!cancelled) setWatchedResolved(true) })
     return () => { cancelled = true }
   }, [isCachedWatched, item, localWatchDataEnabled, primaryProgressProvider, showWatched, sources, visible, watchProgress])
   useEffect(() => {
     if (!needsEpisodeSummary || !visible) {
       setEpisodeSummary(undefined)
-      setEpisodeSummaryResolved(true)
       return
     }
     let cancelled = false
     setEpisodeSummary(undefined)
-    setEpisodeSummaryResolved(false)
     const refreshEpisodeSummary = () => {
       const serverSummary = localWatchDataEnabled
         ? getJellyfinPosterEpisodeSummaryForMedia(item)
@@ -249,7 +182,6 @@ function DiscoverPosterWatchMark({ item, rating, logo }: { item: SearchResult; r
           : provider?.nextEpisode || server?.nextEpisode
         setEpisodeSummary(preferred ? { ...preferred, watched, ...(nextEpisode ? { nextEpisode } : {}) } : undefined)
       }).catch(() => { if (!cancelled) setEpisodeSummary(undefined) })
-        .finally(() => { if (!cancelled) setEpisodeSummaryResolved(true) })
     }
     refreshEpisodeSummary()
     window.addEventListener('aurales:server-catalogs-changed', refreshEpisodeSummary)
@@ -258,16 +190,6 @@ function DiscoverPosterWatchMark({ item, rating, logo }: { item: SearchResult; r
       window.removeEventListener('aurales:server-catalogs-changed', refreshEpisodeSummary)
     }
   }, [item, localWatchedEpisodes, localWatchDataEnabled, needsEpisodeSummary, primaryProgressProvider, sources, visible])
-
-  const posterDetailsReady = posterDetailsFallbackReady || watchedResolved && progressResolved && episodeSummaryResolved
-    && (!showCertification || Boolean(item.certification) || !visible || resolvedCertification?.key === certificationKey)
-  useEffect(() => {
-    if (!visible || !posterDetailsReady) return
-    const poster = markerRef.current?.closest<HTMLElement>('.discover-poster-fade')
-    if (!poster) return
-    poster.dataset.posterStatusReady = 'true'
-    window.dispatchEvent(new Event('aurales:discover-poster-status-ready'))
-  }, [posterDetailsReady, visible])
 
   const watchedCheckmark = <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m8 12 2.5 2.5L16.5 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
   const watchedMarker = !showWatched ? null
@@ -887,14 +809,10 @@ export default function DiscoverPage() {
   const [spotlightSelectionKey, setSpotlightSelectionKey] = useState<string | null>(null)
   const spotlightTransitionRef = useRef<HTMLElement | null>(null)
   const previousSpotlightKeyRef = useRef<string | null>(null)
-  const [pickerLogoError,setPickerLogoError]=useState(false)
-  const [heroLogoError,setHeroLogoError]=useState(false)
   const preferencesWereOpenRef = useRef(false)
   const [heroArt,setHeroArt]=useState<Record<string,{poster?:string;backdrop?:string;logo?:string}>>({})
   const [resolvedPosterLogoLookups, setResolvedPosterLogoLookups] = useState<Record<string, boolean>>({})
   const [failedPosterLogos, setFailedPosterLogos] = useState<Record<string, boolean>>({})
-  const [posterLogoLoadRevision, setPosterLogoLoadRevision] = useState(0)
-  const [posterDetailsLoadRevision, setPosterDetailsLoadRevision] = useState(0)
   const [loadedHeroBackdrop,setLoadedHeroBackdrop]=useState<string | null>(null)
   const [loadedWeekendBackdrop,setLoadedWeekendBackdrop]=useState<string | null>(null)
   const [surpriseSpinning, setSurpriseSpinning] = useState(false)
@@ -1826,35 +1744,17 @@ export default function DiscoverPage() {
     } as import('react').CSSProperties
   }
   const requestedDiscoverPosterColors = useRef(new Set<string>())
-  const revealDiscoverPosterWhenReady = (event: import('react').SyntheticEvent<HTMLImageElement>) => {
+  const revealDiscoverPoster = (event: React.SyntheticEvent<HTMLImageElement>) => {
+    // Metadata, ambient color and transparent title logos enrich a poster.
+    // None of them should hold a decoded image behind its placeholder.
+    revealDiscoveryArtwork(event)
     const image = event.currentTarget
     const artworkUrl = image.currentSrc || image.src
-    const mediaKey = image.dataset.discoverMediaKey
-    const cleanArtworkReady = posterArtworkSetting !== 'poster' || !mediaKey || mediaKey in cleanDiscoverPosters
-    const logoLookupKey = image.dataset.logoLookupKey
-    const logoLookupReady = !logoLookupKey || resolvedPosterLogoLookups[logoLookupKey] === true
-    const posterContainer = image.closest<HTMLElement>('.discover-poster-fade')
-    const posterStatusReady = posterContainer?.dataset.posterStatusReady === 'true'
-    const titleLogo = image.parentElement?.querySelector<HTMLImageElement>('.discover-poster-title-logo')
-    const titleLogoReady = !titleLogo || titleLogo.dataset.titleLogoLoaded === 'true' || titleLogo.dataset.titleLogoFailed === 'true'
-    if ((posterColorMode !== 'artwork' || artworkUrl in discoverPosterColors) && cleanArtworkReady && logoLookupReady && posterStatusReady && titleLogoReady) {
-      revealDiscoveryArtwork(event)
-      setLoadedDiscoverArtwork((current) => current[artworkUrl] ? current : { ...current, [artworkUrl]: true })
-      return
-    }
-    image.dataset.artworkLoadedPending = 'true'
-  }
-  const markDiscoverTitleLogoLoaded = (event: React.SyntheticEvent<HTMLImageElement>) => {
-    event.currentTarget.dataset.titleLogoLoaded = 'true'
-    setPosterLogoLoadRevision((revision) => revision + 1)
+    setLoadedDiscoverArtwork((current) => current[artworkUrl] ? current : { ...current, [artworkUrl]: true })
   }
   const markDiscoverTitleLogoFailed = (event: React.SyntheticEvent<HTMLImageElement>) => {
-    event.currentTarget.dataset.titleLogoFailed = 'true'
-    const poster = event.currentTarget.closest<HTMLElement>('.discover-poster-fade')
-      ?.querySelector<HTMLImageElement>('img[data-logo-lookup-key]')
-    const lookupKey = poster?.dataset.logoLookupKey
-    if (lookupKey) setFailedPosterLogos((current) => current[lookupKey] ? current : { ...current, [lookupKey]: true })
-    setPosterLogoLoadRevision((revision) => revision + 1)
+    const source = event.currentTarget.getAttribute('src')
+    if (source) setFailedPosterLogos((current) => current[source] ? current : { ...current, [source]: true })
   }
   const selectDiscoverPosterArtwork = useCallback((poster?: string, backdrop?: string, cleanPoster?: string) => {
     const selected = getPosterArtworkCandidate(posterArtworkSetting, poster, cleanPoster, backdrop)
@@ -1863,7 +1763,7 @@ export default function DiscoverPage() {
     return cardArtworkUrl(selected, usesBackdrop ? 'landscape' : 'poster', posterSize)
   }, [posterArtworkSetting, posterSize])
   const artworkSettingsKey = useAppStore((state) => JSON.stringify([state.artProviders, state.customArtUrls, state.appManagedMetadata, state.fanartApiKey]))
-  const artworkCacheKey = useCallback((item: SearchResult) => `${artworkSettingsKey}:${mediaIdentity(item)}`, [artworkSettingsKey])
+  const artworkCacheKey = useCallback((item: SearchResult) => `${artworkSettingsKey}:${posterSize}:${mediaIdentity(item)}`, [artworkSettingsKey, posterSize])
   useEffect(() => {
     let cancelled = false
     const resolvePosters = async () => {
@@ -2045,7 +1945,6 @@ export default function DiscoverPage() {
   useEffect(() => {
     let cancelled = false
     const resolve = async () => {
-      const results: Array<[string, { poster?: string; backdrop?: string; logo?: string }]> = []
       // Bound provider lookups so artwork enrichment does not starve catalogs.
       for (let index = 0; index < discoveryArtworkItems.length; index += 4) {
         const batch = discoveryArtworkItems.slice(index, index + 4)
@@ -2060,24 +1959,21 @@ export default function DiscoverPage() {
               'all',
               true,
             )
-            return [mediaIdentity(item), {
+            return [artworkCacheKey(item), {
               poster: cardArtworkUrl(custom.poster || provider.poster || base.poster || item.poster, 'poster', posterSize),
               backdrop: cardArtworkUrl(custom.backdrop || provider.backdrop || base.backdrop || item.backdrop, 'landscape', posterSize),
               logo: custom.logo || provider.logo || base.logo || item.logo,
             }]
           } catch {
-            return [mediaIdentity(item), {
+            return [artworkCacheKey(item), {
               poster: cardArtworkUrl(custom.poster || base.poster || item.poster, 'poster', posterSize),
               backdrop: cardArtworkUrl(custom.backdrop || base.backdrop || item.backdrop, 'landscape', posterSize),
               logo: custom.logo || base.logo || item.logo,
             }]
           }
         }))
-        results.push(...resolved)
         if (cancelled) return
-      }
-      if (!cancelled) {
-        const updates = Object.fromEntries(results)
+        const updates = Object.fromEntries(resolved)
         setDiscoveryArtwork((current) => {
           const changed = Object.entries(updates).some(([key, art]) =>
             current[key]?.poster !== art.poster || current[key]?.backdrop !== art.backdrop || current[key]?.logo !== art.logo,
@@ -2085,7 +1981,7 @@ export default function DiscoverPage() {
           return changed ? { ...current, ...updates } : current
         })
         setResolvedPosterLogoLookups((current) => {
-          const keys = discoveryArtworkItems.map((item) => artworkCacheKey(item))
+          const keys = resolved.map(([key]) => key)
           if (keys.every((key) => current[key])) return current
           return { ...current, ...Object.fromEntries(keys.map((key) => [key, true])) }
         })
@@ -2094,21 +1990,20 @@ export default function DiscoverPage() {
     void resolve()
     return () => { cancelled = true }
   }, [artworkCacheKey, artworkSettingsKey, discoveryArtworkItems, posterSize])
-  const discoveryPoster = useCallback((item: SearchResult) => discoveryArtwork[mediaIdentity(item)]?.poster
+  const discoveryPoster = useCallback((item: SearchResult) => discoveryArtwork[artworkCacheKey(item)]?.poster
     || cleanDiscoverPosters[mediaIdentity(item)]
-    || cardArtworkUrl(applySearchResultArt(item).poster || item.poster, 'poster', posterSize), [cleanDiscoverPosters, discoveryArtwork, posterSize])
-  const discoveryBackdrop = useCallback((item: SearchResult) => discoveryArtwork[mediaIdentity(item)]?.backdrop
-    || cardArtworkUrl(applySearchResultArt(item).backdrop || item.backdrop, 'landscape', posterSize), [discoveryArtwork, posterSize])
-  const discoveryLogo = (item: SearchResult) => discoveryArtwork[mediaIdentity(item)]?.logo || applySearchResultArt(item).logo || item.logo
-  const discoverPosterTitleFallback = (item: SearchResult, posterUrl?: string, logo?: string, failed = false) => {
+    || cardArtworkUrl(applySearchResultArt(item).poster || item.poster, 'poster', posterSize), [artworkCacheKey, cleanDiscoverPosters, discoveryArtwork, posterSize])
+  const discoveryBackdrop = useCallback((item: SearchResult) => discoveryArtwork[artworkCacheKey(item)]?.backdrop
+    || cardArtworkUrl(applySearchResultArt(item).backdrop || item.backdrop, 'landscape', posterSize), [artworkCacheKey, discoveryArtwork, posterSize])
+  const discoveryLogo = (item: SearchResult) => discoveryArtwork[artworkCacheKey(item)]?.logo || applySearchResultArt(item).logo || item.logo
+  const discoverPosterTitleFallback = (item: SearchResult, posterUrl?: string, logo?: string) => {
     const lookupKey = artworkCacheKey(item)
-    if (!posterUrl || !loadedDiscoverArtwork[posterUrl] || !resolvedPosterLogoLookups[lookupKey] || (logo && !failed && !failedPosterLogos[lookupKey])) return null
+    const logoFailed = logo && failedPosterLogos[logo]
+    if (!posterUrl || !loadedDiscoverArtwork[posterUrl] || (!logoFailed && !resolvedPosterLogoLookups[lookupKey])) return null
     return <span className="discover-poster-title-fallback">{item.title}</span>
   }
-  useEffect(() => { setPickerSelectionKey(null); setPickerLogoError(false); setHeroLogoError(false) }, [tab, mode, discoveryQueryKey])
+  useEffect(() => { setPickerSelectionKey(null) }, [tab, mode, discoveryQueryKey])
   useEffect(() => { setSpotlightSelectionKey(null) }, [tab, mode, discoveryQueryKey])
-  useEffect(() => { setHeroLogoError(false) }, [heroItem?.id])
-  useEffect(() => { setPickerLogoError(false) }, [pickerItem?.id])
 
   // Resolve editorial artwork independently from the Surprise Me roulette.
   useEffect(() => {
@@ -2356,18 +2251,18 @@ export default function DiscoverPage() {
   const heroPoster = heroRecommendation ? selectDiscoverPosterArtwork(
     heroCustomArt?.poster || heroArt[artworkCacheKey(heroRecommendation.item)]?.poster || heroRecommendation.item.poster,
     heroCustomArt?.backdrop || heroArt[artworkCacheKey(heroRecommendation.item)]?.backdrop || heroRecommendation.item.backdrop,
-    cleanDiscoverPosters[mediaIdentity(heroRecommendation.item)] || undefined,
+    heroCustomArt?.poster ? undefined : cleanDiscoverPosters[mediaIdentity(heroRecommendation.item)] || undefined,
   ) : undefined
-  const heroLogo = heroRecommendation ? (heroArt[artworkCacheKey(heroRecommendation.item)]?.logo || heroRecommendation.item.logo) : undefined
+  const heroLogo = heroRecommendation ? (heroCustomArt?.logo || heroArt[artworkCacheKey(heroRecommendation.item)]?.logo || heroRecommendation.item.logo) : undefined
   const heroBackdrop = heroRecommendation ? cardArtworkUrl(heroCustomArt?.backdrop || heroArt[artworkCacheKey(heroRecommendation.item)]?.backdrop || heroRecommendation.item.backdrop || heroArt[artworkCacheKey(heroRecommendation.item)]?.poster || heroRecommendation.item.poster, 'landscape', posterSize) : undefined
   const heroRating = formatDiscoveryRating(heroRecommendation?.item.rating)
   const weekendPlanCustomArt = activeWeekendPlanItem ? getSearchResultCustomArt(activeWeekendPlanItem) : undefined
   const weekendPlanPoster = activeWeekendPlanItem ? selectDiscoverPosterArtwork(
     weekendPlanCustomArt?.poster || heroArt[artworkCacheKey(activeWeekendPlanItem)]?.poster || activeWeekendPlanItem.poster,
     weekendPlanCustomArt?.backdrop || heroArt[artworkCacheKey(activeWeekendPlanItem)]?.backdrop || activeWeekendPlanItem.backdrop,
-    cleanDiscoverPosters[mediaIdentity(activeWeekendPlanItem)] || undefined,
+    weekendPlanCustomArt?.poster ? undefined : cleanDiscoverPosters[mediaIdentity(activeWeekendPlanItem)] || undefined,
   ) : undefined
-  const weekendPlanLogo = activeWeekendPlanItem ? heroArt[artworkCacheKey(activeWeekendPlanItem)]?.logo || activeWeekendPlanItem.logo : undefined
+  const weekendPlanLogo = activeWeekendPlanItem ? weekendPlanCustomArt?.logo || heroArt[artworkCacheKey(activeWeekendPlanItem)]?.logo || activeWeekendPlanItem.logo : undefined
   const weekendPlanBackdrop = activeWeekendPlanItem ? cardArtworkUrl(
     weekendPlanCustomArt?.backdrop || heroArt[artworkCacheKey(activeWeekendPlanItem)]?.backdrop || activeWeekendPlanItem.backdrop || activeWeekendPlanItem.poster,
     'landscape',
@@ -2387,12 +2282,12 @@ export default function DiscoverPage() {
       || activeWeekendPlanItem.runtime
     : undefined
   const pickerCustomArt = pickerRecommendation ? getSearchResultCustomArt(pickerRecommendation.item) : undefined
-  const pickerLogo = pickerRecommendation ? (heroArt[artworkCacheKey(pickerRecommendation.item)]?.logo || pickerRecommendation.item.logo) : undefined
+  const pickerLogo = pickerRecommendation ? (pickerCustomArt?.logo || heroArt[artworkCacheKey(pickerRecommendation.item)]?.logo || pickerRecommendation.item.logo) : undefined
   const pickerRating = formatDiscoveryRating(pickerRecommendation?.item.rating)
   const pickerPoster = pickerRecommendation ? selectDiscoverPosterArtwork(
     pickerCustomArt?.poster || heroArt[artworkCacheKey(pickerRecommendation.item)]?.poster || pickerRecommendation.item.poster,
     pickerCustomArt?.backdrop || heroArt[artworkCacheKey(pickerRecommendation.item)]?.backdrop || pickerRecommendation.item.backdrop,
-    cleanDiscoverPosters[mediaIdentity(pickerRecommendation.item)] || undefined,
+    pickerCustomArt?.poster ? undefined : cleanDiscoverPosters[mediaIdentity(pickerRecommendation.item)] || undefined,
   ) : undefined
   const pickerBackdrop = pickerRecommendation ? cardArtworkUrl(pickerCustomArt?.backdrop || heroArt[artworkCacheKey(pickerRecommendation.item)]?.backdrop || pickerRecommendation.item.backdrop || heroArt[artworkCacheKey(pickerRecommendation.item)]?.poster || pickerRecommendation.item.poster, 'landscape', posterSize) : undefined
   const directPosterItems = useMemo(() => {
@@ -2404,7 +2299,9 @@ export default function DiscoverPage() {
   }, [activeWeekendPlanItem, bingeArtworkItems, heroRecommendation?.item, pickerRecommendation?.item, tastePickCandidates])
   useEffect(() => {
     let cancelled = false
-    const pending = directPosterItems.filter((item) => !(mediaIdentity(item) in cleanDiscoverPosters))
+    const pending = directPosterItems.filter((item) => !getSearchResultCustomArt(item).poster
+      && (posterArtworkSetting === 'poster' || !item.backdrop)
+      && !(mediaIdentity(item) in cleanDiscoverPosters))
     if (!pending.length) return
     void Promise.all(pending.map(async (item) => {
       try {
@@ -2419,7 +2316,7 @@ export default function DiscoverPage() {
       if (!cancelled) setCleanDiscoverPosters((current) => ({ ...current, ...Object.fromEntries(entries) }))
     })
     return () => { cancelled = true }
-  }, [cleanDiscoverPosters, directPosterItems])
+  }, [artworkSettingsKey, cleanDiscoverPosters, directPosterItems, posterArtworkSetting])
   const discoverFadeArtwork = useMemo(() => [...new Set([
     heroPoster,
     pickerPoster,
@@ -2438,31 +2335,6 @@ export default function DiscoverPage() {
       setDiscoverPosterColors((current) => ({ ...current, ...Object.fromEntries(entries) }))
     })
   }, [discoverFadeArtwork, discoverPosterColors, posterColorMode])
-  useEffect(() => {
-    const markPosterDetailsReady = () => setPosterDetailsLoadRevision((revision) => revision + 1)
-    window.addEventListener('aurales:discover-poster-status-ready', markPosterDetailsReady)
-    return () => window.removeEventListener('aurales:discover-poster-status-ready', markPosterDetailsReady)
-  }, [])
-  useEffect(() => {
-    const pendingImages = document.querySelectorAll<HTMLImageElement>('.discover-poster-fade img[data-artwork-loaded-pending="true"]')
-    pendingImages.forEach((image) => {
-      const artworkUrl = image.currentSrc || image.src
-      const posterContainer = image.closest<HTMLElement>('.discover-poster-fade')
-      const allowDetailsFallback = posterContainer?.dataset.posterDetailsFallbackReady === 'true'
-      if (!allowDetailsFallback && posterColorMode === 'artwork' && !(artworkUrl in discoverPosterColors)) return
-      const mediaKey = image.dataset.discoverMediaKey
-      if (!allowDetailsFallback && posterArtworkSetting === 'poster' && mediaKey && !(mediaKey in cleanDiscoverPosters)) return
-      const logoLookupKey = image.dataset.logoLookupKey
-      if (!allowDetailsFallback && logoLookupKey && !resolvedPosterLogoLookups[logoLookupKey]) return
-      if (posterContainer?.dataset.posterStatusReady !== 'true') return
-      const titleLogo = image.parentElement?.querySelector<HTMLImageElement>('.discover-poster-title-logo')
-      if (!allowDetailsFallback && titleLogo && titleLogo.dataset.titleLogoLoaded !== 'true' && titleLogo.dataset.titleLogoFailed !== 'true') return
-      delete image.dataset.artworkLoadedPending
-      image.dataset.artworkLoaded = 'true'
-      image.dataset.artworkLoadedUrl = artworkUrl
-      setLoadedDiscoverArtwork((current) => current[artworkUrl] ? current : { ...current, [artworkUrl]: true })
-    })
-  }, [cleanDiscoverPosters, discoverPosterColors, posterArtworkSetting, posterColorMode, posterDetailsLoadRevision, posterLogoLoadRevision, resolvedPosterLogoLookups])
   return (
     <div className="discover-page pb-12">
       <div className="discover-page__notice pt-8"><CatalogKeyNotice /></div>
@@ -2510,7 +2382,7 @@ export default function DiscoverPage() {
                     <p className="discover-spotlight__duration">Usually {formatWatchDuration(heroRecommendation.runtimeMinutes || tasteProfile.preferredRuntimeMinutes || (tab === 'movies' ? 105 : 45))}</p>
                   </div>
                   <div className={`discover-spotlight__bottom${heroRecommendation.reasons[0] ? ' has-editorial-reason' : ''}`}>
-                    {heroLogo && !heroLogoError ? <img key={heroRecommendation.item.id} src={heroLogo} alt={heroRecommendation.item.title} draggable={false} onError={() => setHeroLogoError(true)} className="discover-spotlight__logo" /> : <h2 key={heroRecommendation.item.id}>{heroRecommendation.item.title}</h2>}
+                    {heroLogo && !failedPosterLogos[heroLogo] ? <img key={heroRecommendation.item.id} src={heroLogo} alt={heroRecommendation.item.title} draggable={false} onError={markDiscoverTitleLogoFailed} className="discover-spotlight__logo" /> : <h2 key={heroRecommendation.item.id}>{heroRecommendation.item.title}</h2>}
                     <div className="discover-spotlight__meta">
                       {heroRecommendation.item.year && <span>{heroRecommendation.item.year}</span>}
                       <span>{isAnimeLike(heroRecommendation.item) ? 'Anime' : heroRecommendation.item.type === 'series' ? 'Series' : 'Movie'}</span>
@@ -2527,7 +2399,7 @@ export default function DiscoverPage() {
                     </div>
                   </div>
                 </div>
-                {heroPoster && <figure className="discover-spotlight__poster-wrap"><div className="discover-spotlight__poster discover-poster-fade" style={posterFadeStyleFor(heroPoster)}><img key={heroPoster} data-discover-media-key={mediaIdentity(heroRecommendation.item)} data-logo-lookup-key={artworkCacheKey(heroRecommendation.item)} className="discover-artwork-enter" src={heroPoster} alt={`${heroRecommendation.item.title} poster`} draggable={false} loading="eager" decoding="async" onLoad={revealDiscoverPosterWhenReady} />{heroEditorialLabel && <span className="discover-spotlight__accolade">{heroEditorialLabel}</span>}<DiscoverPosterWatchMark item={heroRecommendation.item} rating={heroRating} logo={heroLogo && !heroLogoError ? <img className="discover-poster-title-logo" src={heroLogo} alt="" aria-hidden="true" draggable={false} onLoad={markDiscoverTitleLogoLoaded} onError={(event) => { markDiscoverTitleLogoFailed(event); setHeroLogoError(true) }} /> : discoverPosterTitleFallback(heroRecommendation.item, heroPoster, heroLogo, heroLogoError)} /></div><DiscoverPosterRatingBelow rating={heroRating} /></figure>}
+                {heroPoster && <figure className="discover-spotlight__poster-wrap"><div className="discover-spotlight__poster discover-poster-fade" style={posterFadeStyleFor(heroPoster)}><img key={heroPoster} className="discover-artwork-enter" src={heroPoster} alt={`${heroRecommendation.item.title} poster`} draggable={false} loading="eager" decoding="async" onLoad={revealDiscoverPoster} />{heroEditorialLabel && <span className="discover-spotlight__accolade">{heroEditorialLabel}</span>}<DiscoverPosterWatchMark item={heroRecommendation.item} rating={heroRating} logo={heroLogo && !failedPosterLogos[heroLogo] ? <img className="discover-poster-title-logo" src={heroLogo} alt="" aria-hidden="true" draggable={false} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(heroRecommendation.item, heroPoster, heroLogo)} /></div><DiscoverPosterRatingBelow rating={heroRating} /></figure>}
               </section>
             </>
           </DiscoveryReveal>}
@@ -2574,7 +2446,7 @@ export default function DiscoverPage() {
                 <div key={mediaIdentity(activeWeekendPlanItem)} className="discover-spotlight__copy" data-title={activeWeekendPlanItem.title} aria-live="polite">
                   <div className="discover-spotlight__top"><p className="discover-spotlight__eyebrow">{activeWeekendPlanItem.isAnime ? 'An anime' : activeWeekendPlanItem.type === 'movie' ? 'A movie' : 'A series'} for tonight</p>{weekendPlanRuntime != null && <p className="discover-spotlight__duration">Usually {formatWatchDuration(weekendPlanRuntime)}</p>}</div>
                   <div className="discover-spotlight__bottom">
-                    {weekendPlanLogo ? <img src={weekendPlanLogo} alt={activeWeekendPlanItem.title} draggable={false} className="discover-spotlight__logo" /> : <h2>{activeWeekendPlanItem.title}</h2>}
+                    {weekendPlanLogo && !failedPosterLogos[weekendPlanLogo] ? <img onError={markDiscoverTitleLogoFailed} src={weekendPlanLogo} alt={activeWeekendPlanItem.title} draggable={false} className="discover-spotlight__logo" /> : <h2>{activeWeekendPlanItem.title}</h2>}
                     <div className="discover-spotlight__meta">{activeWeekendPlanItem.year && <span>{activeWeekendPlanItem.year}</span>}<span>{isAnimeLike(activeWeekendPlanItem) ? 'Anime' : activeWeekendPlanItem.type === 'series' ? 'Series' : 'Movie'}</span>{activeWeekendPlanItem.genres?.slice(0, 1).map((genre) => <span key={genre}>{genre}</span>)}{weekendPlanRating && <span>★ {weekendPlanRating}</span>}</div>
                     {activeWeekendPlanItem.overview && <p className="discover-spotlight__overview">{activeWeekendPlanItem.overview}</p>}
                     <div className="discover-spotlight__actions">
@@ -2584,7 +2456,7 @@ export default function DiscoverPage() {
                     </div>
                   </div>
                 </div>
-                {weekendPlanPoster && <figure className="discover-spotlight__poster-wrap"><div key={mediaIdentity(activeWeekendPlanItem)} className="discover-spotlight__poster discover-poster-fade" style={posterFadeStyleFor(weekendPlanPoster)}><img data-discover-media-key={mediaIdentity(activeWeekendPlanItem)} data-logo-lookup-key={artworkCacheKey(activeWeekendPlanItem)} className="discover-artwork-enter" src={weekendPlanPoster} alt={`${activeWeekendPlanItem.title} poster`} draggable={false} loading="lazy" decoding="async" onLoad={revealDiscoverPosterWhenReady} />{weekendPlanAccolade && <span className="discover-spotlight__accolade">{weekendPlanAccolade}</span>}<DiscoverPosterWatchMark item={activeWeekendPlanItem} rating={weekendPlanRating} logo={weekendPlanLogo ? <img className="discover-poster-title-logo" src={weekendPlanLogo} alt="" aria-hidden="true" draggable={false} onLoad={markDiscoverTitleLogoLoaded} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(activeWeekendPlanItem, weekendPlanPoster, weekendPlanLogo)} /></div><DiscoverPosterRatingBelow rating={weekendPlanRating} /></figure>}
+                {weekendPlanPoster && <figure className="discover-spotlight__poster-wrap"><div key={mediaIdentity(activeWeekendPlanItem)} className="discover-spotlight__poster discover-poster-fade" style={posterFadeStyleFor(weekendPlanPoster)}><img className="discover-artwork-enter" src={weekendPlanPoster} alt={`${activeWeekendPlanItem.title} poster`} draggable={false} loading="lazy" decoding="async" onLoad={revealDiscoverPoster} />{weekendPlanAccolade && <span className="discover-spotlight__accolade">{weekendPlanAccolade}</span>}<DiscoverPosterWatchMark item={activeWeekendPlanItem} rating={weekendPlanRating} logo={weekendPlanLogo && !failedPosterLogos[weekendPlanLogo] ? <img className="discover-poster-title-logo" src={weekendPlanLogo} alt="" aria-hidden="true" draggable={false} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(activeWeekendPlanItem, weekendPlanPoster, weekendPlanLogo)} /></div><DiscoverPosterRatingBelow rating={weekendPlanRating} /></figure>}
               </section>
             </>
           </DiscoveryReveal>}
@@ -2609,7 +2481,7 @@ export default function DiscoverPage() {
                 const logo = discoveryLogo(item)
                 const rating = formatDiscoveryRating(item.rating)
                 return <button key={id} type="button" className="discover-taste-pick" onClick={() => selectTastePick(item)} disabled={pickedIds.length >= 3} aria-label={`Choose ${item.title}`}>
-                  <span className="discover-taste-pick__poster discover-poster-fade" style={posterFadeStyleFor(poster)}>{poster && <img key={poster} data-discover-media-key={id} data-logo-lookup-key={artworkCacheKey(item)} className="discover-artwork-enter" src={poster} alt="" loading="lazy" decoding="async" onLoad={revealDiscoverPosterWhenReady} />}<DiscoverPosterWatchMark item={item} rating={rating} logo={logo ? <img className="discover-poster-title-logo" src={logo} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={markDiscoverTitleLogoLoaded} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(item, poster, logo)} /></span>
+                  <span className="discover-taste-pick__poster discover-poster-fade" style={posterFadeStyleFor(poster)}>{poster && <img key={poster} className="discover-artwork-enter" src={poster} alt="" loading="lazy" decoding="async" onLoad={revealDiscoverPoster} />}<DiscoverPosterWatchMark item={item} rating={rating} logo={logo && !failedPosterLogos[logo] ? <img className="discover-poster-title-logo" src={logo} alt="" aria-hidden="true" loading="lazy" decoding="async" onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(item, poster, logo)} /></span>
                   <DiscoverPosterRatingBelow rating={rating} />
                   <span className="discover-taste-pick__title">{item.title}</span>
                   <span className="discover-taste-pick__year">{item.year || (item.isAnime ? 'Anime' : item.type === 'series' ? 'Series' : 'Movie')}</span>
@@ -2694,8 +2566,8 @@ export default function DiscoverPage() {
               {activeBingeItem && <div key={`gallery-${mediaIdentity(activeBingeItem)}`} className="discover-binge__gallery" aria-label="Binge recommendations">
                 <div className="discover-binge__poster-wrap">
                   <button className="discover-binge__main-poster discover-poster-fade" style={posterFadeStyleFor(bingePoster(activeBingeItem))} type="button" onClick={() => openItemDetail(activeBingeItem)} aria-label={`Details for ${activeBingeItem.title}`}>
-                    <img key={bingePoster(activeBingeItem)} data-discover-media-key={mediaIdentity(activeBingeItem)} data-logo-lookup-key={artworkCacheKey(activeBingeItem)} className="discover-artwork-enter" src={bingePoster(activeBingeItem)} alt={`${activeBingeItem.title} poster`} loading="lazy" decoding="async" onLoad={revealDiscoverPosterWhenReady} />
-                    <DiscoverPosterWatchMark item={activeBingeItem} rating={activeBingeRating} logo={activeBingeLogo ? <img className="discover-poster-title-logo" src={activeBingeLogo} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={markDiscoverTitleLogoLoaded} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(activeBingeItem, bingePoster(activeBingeItem), activeBingeLogo)} />
+                    <img key={bingePoster(activeBingeItem)} className="discover-artwork-enter" src={bingePoster(activeBingeItem)} alt={`${activeBingeItem.title} poster`} loading="lazy" decoding="async" onLoad={revealDiscoverPoster} />
+                    <DiscoverPosterWatchMark item={activeBingeItem} rating={activeBingeRating} logo={activeBingeLogo && !failedPosterLogos[activeBingeLogo] ? <img className="discover-poster-title-logo" src={activeBingeLogo} alt="" aria-hidden="true" loading="lazy" decoding="async" onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(activeBingeItem, bingePoster(activeBingeItem), activeBingeLogo)} />
                   </button>
                   <DiscoverPosterRatingBelow rating={activeBingeRating} />
                 </div>
@@ -2705,8 +2577,8 @@ export default function DiscoverPage() {
                     const rating = formatDiscoveryRating(item.rating)
                     return <div key={mediaIdentity(item)} className="discover-binge__poster-wrap">
                       <button className="discover-poster-fade" style={posterFadeStyleFor(bingePoster(item))} type="button" onClick={() => setBingeIndex(bingeRecommendations.findIndex((candidate) => mediaIdentity(candidate) === mediaIdentity(item)))} aria-label={`Show ${item.title} in Your Next Binge`}>
-                        <img key={bingePoster(item)} data-discover-media-key={mediaIdentity(item)} data-logo-lookup-key={artworkCacheKey(item)} className="discover-artwork-enter" src={bingePoster(item)} alt={`${item.title} poster`} loading="lazy" decoding="async" onLoad={revealDiscoverPosterWhenReady} />
-                        <DiscoverPosterWatchMark item={item} rating={rating} logo={logo ? <img className="discover-poster-title-logo" src={logo} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={markDiscoverTitleLogoLoaded} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(item, bingePoster(item), logo)} />
+                        <img key={bingePoster(item)} className="discover-artwork-enter" src={bingePoster(item)} alt={`${item.title} poster`} loading="lazy" decoding="async" onLoad={revealDiscoverPoster} />
+                        <DiscoverPosterWatchMark item={item} rating={rating} logo={logo && !failedPosterLogos[logo] ? <img className="discover-poster-title-logo" src={logo} alt="" aria-hidden="true" loading="lazy" decoding="async" onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(item, bingePoster(item), logo)} />
                       </button>
                       <DiscoverPosterRatingBelow rating={rating} />
                     </div>
@@ -2754,18 +2626,18 @@ export default function DiscoverPage() {
           <div className="discover-picker__body">
             <div className="discover-picker__visual">
               <div className="discover-picker__poster discover-poster-fade" style={{ ...posterFadeStyleFor(pickerPoster), '--discover-picker-roll-duration': `${pickerRollDurationMs}ms` } as import('react').CSSProperties}>
-                {pickerPoster && <img data-discover-media-key={mediaIdentity(pickerRecommendation.item)} data-logo-lookup-key={artworkCacheKey(pickerRecommendation.item)} className="discover-artwork-enter" src={pickerPoster} alt={`${pickerRecommendation.item.title} poster`} draggable={false} onLoad={revealDiscoverPosterWhenReady} />}
-                <DiscoverPosterWatchMark item={pickerRecommendation.item} rating={pickerRating} logo={pickerLogo && !pickerLogoError ? <img className="discover-poster-title-logo" src={pickerLogo} alt="" aria-hidden="true" draggable={false} onLoad={markDiscoverTitleLogoLoaded} onError={(event) => { markDiscoverTitleLogoFailed(event); setPickerLogoError(true) }} /> : discoverPosterTitleFallback(pickerRecommendation.item, pickerPoster, pickerLogo, pickerLogoError)} />
+                {pickerPoster && <img className="discover-artwork-enter" src={pickerPoster} alt={`${pickerRecommendation.item.title} poster`} draggable={false} onLoad={revealDiscoverPoster} />}
+                <DiscoverPosterWatchMark item={pickerRecommendation.item} rating={pickerRating} logo={pickerLogo && !failedPosterLogos[pickerLogo] ? <img className="discover-poster-title-logo" src={pickerLogo} alt="" aria-hidden="true" draggable={false} onError={markDiscoverTitleLogoFailed} /> : discoverPosterTitleFallback(pickerRecommendation.item, pickerPoster, pickerLogo)} />
               </div>
               <DiscoverPosterRatingBelow rating={pickerRating} />
               {surpriseSpinning && <p className="discover-picker__status" role="status" aria-live="polite"><Shuffle size={15} aria-hidden="true" />Finding something for you</p>}
             </div>
             <div className="discover-picker__copy" data-title={pickerRecommendation.item.title}>
               {!surpriseSpinning && <p className="discover-section-eyebrow">Tonight, try</p>}
-              {pickerLogo && !pickerLogoError
-                ? <img className="discover-picker__logo" src={pickerLogo} alt={pickerRecommendation.item.title} onError={() => setPickerLogoError(true)} />
+              {pickerLogo && !failedPosterLogos[pickerLogo]
+                ? <img className="discover-picker__logo" src={pickerLogo} alt={pickerRecommendation.item.title} onError={markDiscoverTitleLogoFailed} />
                 : <h2 id="discover-picker-title">{pickerRecommendation.item.title}</h2>}
-              {pickerLogo && !pickerLogoError && <h2 id="discover-picker-title" className="sr-only">{pickerRecommendation.item.title}</h2>}
+              {pickerLogo && !failedPosterLogos[pickerLogo] && <h2 id="discover-picker-title" className="sr-only">{pickerRecommendation.item.title}</h2>}
               <p className="discover-picker__meta">{[pickerRecommendation.item.genres?.[0], pickerRecommendation.item.year, pickerRecommendation.item.type === 'movie' ? 'Movie' : 'Series', pickerRating ? `★ ${pickerRating}` : undefined].filter(Boolean).join(' · ')}</p>
               {pickerRecommendation.reasons[0] && <p className="discover-picker__reason">{pickerRecommendation.reasons[0].label}</p>}
               <div className="discover-picker__actions">

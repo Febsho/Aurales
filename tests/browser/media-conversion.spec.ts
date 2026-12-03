@@ -956,3 +956,36 @@ test('expired media-worker sessions renew while preserving playback position', a
   await renewedMediaServed
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThanOrEqual(1.2)
 })
+
+test('iPhone retries an unavailable MP4 muxer with advertised native HLS', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'ios-webkit', 'Exercises native HLS as the iPhone fallback.')
+  const jobId = 'c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0'
+  await page.addInitScript(() => {
+    localStorage.setItem('aurales_media_worker_secret_v1', JSON.stringify({ baseUrl: location.origin, apiKey: 'x'.repeat(32) }))
+    Object.defineProperty(HTMLMediaElement.prototype, 'canPlayType', {
+      configurable: true,
+      value: (type: string) => type.includes('hvc1.2.4.L120.B0') ? '' : 'maybe',
+    })
+  })
+  await page.route('**/v1/capabilities', (route) => route.fulfill({
+    json: { mediaRemux: true, mediaMp4: true, mediaHls: true, audioTranscode: true, videoTranscode: true },
+  }))
+  const outputFormats: string[] = []
+  await page.route('**/v1/media/conversions', (route) => {
+    const { outputFormat } = route.request().postDataJSON() as { outputFormat: string }
+    outputFormats.push(outputFormat)
+    if (outputFormat === 'mp4') return route.fulfill({ status: 503, json: { error: 'mp4_output_unavailable' } })
+    return route.fulfill({ status: 202, json: { jobId, status: 'processing' } })
+  })
+  await page.route(`**/v1/media/conversions/${jobId}`, (route) =>
+    route.fulfill({ json: { jobId, status: 'failed', error: 'source_unavailable' } }))
+  const query = new URLSearchParams({
+    source: 'https://signed.cdn.example/stream',
+    container: 'mp4',
+    videoCodec: 'HEVC (Main 10)',
+  })
+  await page.goto(`/tests/browser/player-harness.html?${query}`)
+  await expect.poll(() => outputFormats).toEqual(['mp4', 'hls'])
+  await expect(page.getByRole('alert')).toContainText('could not fetch this source')
+  expect(outputFormats).toEqual(['mp4', 'hls'])
+})

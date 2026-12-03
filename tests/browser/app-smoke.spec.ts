@@ -925,10 +925,21 @@ test('mobile Discover and movie details keep text, hero and controls within the 
 
   await page.getByRole('link', { name: 'Discover' }).click()
   await expect(page.locator('.discover-page')).toBeVisible()
-  const contentTypeControls = page.getByRole('group', { name: 'Content type' })
-  await expect(contentTypeControls.getByRole('button', { name: 'Movies' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(contentTypeControls.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'false')
-  await expect(contentTypeControls.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'false')
+  const contentTypeSummary = page.locator('.discover-content-menu > summary')
+  const contentTypeControls = page.getByRole('group', { name: 'Include content types' })
+  const selectOnlyContentType = async (name: 'Movies' | 'Anime') => {
+    await contentTypeSummary.click()
+    const target = contentTypeControls.getByRole('checkbox', { name, exact: true })
+    if (await target.getAttribute('aria-checked') === 'false') await target.click()
+    for (const other of ['Movies', 'Shows', 'Anime'].filter((value) => value !== name)) {
+      const field = contentTypeControls.getByRole('checkbox', { name: other, exact: true })
+      if (await field.getAttribute('aria-checked') === 'true') await field.click()
+      await expect(field).toHaveAttribute('aria-checked', 'false')
+    }
+    await expect(target).toHaveAttribute('aria-checked', 'true')
+    await contentTypeSummary.click()
+  }
+  await selectOnlyContentType('Movies')
   await expect.poll(() => tmdbRequestPaths.has('/3/trending/movie/week')).toBe(true)
   await expect(page.getByRole('heading', { name: /Settle in,/ })).toBeVisible()
   const colourSection = page.locator('.discover-colors')
@@ -984,7 +995,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(obsessionLayout.change.backgroundColor, 'the alternate editorial pick should look like a compact text action, not a filled button row').toBe('rgba(0, 0, 0, 0)')
   await expect.poll(() => heroSpotlight.evaluate((hero) => hero.closest<HTMLElement>('.discover-reveal')?.dataset.revealed)).toBe('true')
   await expect.poll(() => heroSpotlight.evaluate((hero) => getComputedStyle(hero.closest<HTMLElement>('.discover-reveal')!).opacity)).toBe('1')
-  await expect(heroSpotlight.getByText('Tonight', { exact: true })).toBeVisible()
+  await expect(heroSpotlight.locator('.discover-spotlight__eyebrow')).toHaveText('A movie for tonight')
   await expect(heroSpotlight.locator('.discover-spotlight__accolade')).toBeVisible()
   await expect(heroSpotlight.locator('.discover-spotlight__accolade')).toHaveText(/^(In Cinema|New Movie|Top Rated)$/)
   await expect(heroSpotlight.getByRole('button', { name: /Another option/ })).toBeEnabled()
@@ -1244,9 +1255,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect.poll(() => runtimeFilters.includes('1-89')).toBe(true)
   await expect(page.locator('.discover-next-hero')).toHaveAttribute('data-title', spotlightBeforeRuntimeChange!)
   await expect(page.getByRole('heading', { name: 'Pick by Colour' })).toBeVisible()
-  await contentTypeControls.getByRole('button', { name: 'Anime', exact: true }).click()
+  await selectOnlyContentType('Anime')
   await expect(page.locator('.discover-next-hero .discover-spotlight__meta')).toContainText('Anime')
-  await contentTypeControls.getByRole('button', { name: 'Movies', exact: true }).click()
+  await selectOnlyContentType('Movies')
   const discoveryFlow = await page.locator('.discover-page').evaluate((root) => {
     const headings = Array.from(root.querySelectorAll<HTMLElement>('h2, h3')).map((heading) => heading.textContent?.trim() || '')
     const referenceOrder = ['Calendar', 'Your Next Obsession', 'OR TRY', 'Top 10 For You', 'How Much Time Tonight?', 'Pick Three You Like', 'Pick by Colour', 'Your Genres', 'Your Next Binge', 'Sunday Night Moods', 'Made for the Big Screen', 'Hidden Gems', 'Keep Exploring']
@@ -1827,8 +1838,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   // TMDB interactive requests retry once; fail both attempts to exercise a
   // true partial response, then let the user's explicit retry succeed.
   animeMovieContinuationFailuresRemaining = 2
-  await contentTypeControls.getByRole('button', { name: 'Anime' }).click()
-  await expect(contentTypeControls.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'true')
+  await selectOnlyContentType('Anime')
   const animeMoreHeader = page.getByRole('heading', { name: 'Keep Exploring', exact: true })
   await animeMoreHeader.scrollIntoViewIfNeeded()
   const animeAppScrollRoot = page.locator('.app-scroll-root')
@@ -2133,7 +2143,7 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
   await page.evaluate(() => { document.documentElement.dataset.runtimePlatform = 'web' })
   await page.setViewportSize({ width: 320, height: 568 })
   await page.evaluate(() => document.querySelector<HTMLElement>('.app-scroll-root')?.scrollTo({ top: 0, behavior: 'instant' }))
-  await page.locator('.discover-spotlight').scrollIntoViewIfNeeded()
+  await page.locator('.discover-next-hero').scrollIntoViewIfNeeded()
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   const compactViewportActions = await page.evaluate(() => {
     const hero = document.querySelector<HTMLElement>('.discover-spotlight')!

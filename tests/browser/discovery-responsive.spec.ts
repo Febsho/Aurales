@@ -15,9 +15,18 @@ test('mobile Discovery keeps the spotlight and editorial controls inside the vie
     localStorage.setItem(`aurales_skip_profile_picker:profile:${profileId}`, 'true')
     localStorage.setItem('aurales_app_managed_metadata', 'false')
     localStorage.setItem('tmdb_api_key', 'playwright-responsive-test-key')
+    localStorage.setItem('aurales_custom_art_urls', JSON.stringify({ logoUrl: 'https://artwork-fixture.example/logo/{tmdb_id}.png' }))
   })
   await page.route('https://api.ids.moe/**', (route) => route.fulfill({ json: {} }))
+  await page.route('https://artwork-fixture.example/**', (route) => route.fulfill({ status: 404, body: '' }))
+  let releaseArtworkMetadata!: () => void
+  const artworkMetadata = new Promise<void>((resolve) => { releaseArtworkMetadata = resolve })
   await page.route('https://api.themoviedb.org/**', async (route) => {
+    // Match a slow optional artwork provider without delaying the catalog.
+    if (new URL(route.request().url()).pathname.endsWith('/images')) {
+      await artworkMetadata
+      return route.fulfill({ json: { posters: [], logos: [], backdrops: [] } }).catch(() => undefined)
+    }
     const url = new URL(route.request().url())
     const isSeries = url.pathname.includes('/tv/') || url.pathname.endsWith('/discover/tv')
     const type = isSeries ? 'series' : 'movie'
@@ -46,7 +55,17 @@ test('mobile Discovery keeps the spotlight and editorial controls inside the vie
   await page.goto('/discover')
   await expect(page.locator('.discover-page')).toBeVisible()
   await expect(page.locator('.discover-next-hero')).toBeVisible({ timeout: 15_000 })
+  const spotlightArtwork = page.locator('.discover-spotlight__poster > img').first()
+  try {
+    await expect(spotlightArtwork).toHaveAttribute('data-artwork-loaded', 'true', { timeout: 2_500 })
+    await expect(spotlightArtwork).toHaveCSS('opacity', '1', { timeout: 2_500 })
+  } finally {
+    releaseArtworkMetadata()
+  }
   await expect(page.locator('.discover-shelf--trending img').first()).toBeVisible({ timeout: 15_000 })
+  const weekend = page.locator('.discover-weekend-plan')
+  await expect(weekend.locator('.discover-spotlight__copy h2')).toBeVisible()
+  await expect(weekend.locator('.discover-spotlight__logo')).toHaveCount(0)
 
   const geometry = await page.evaluate(() => {
     const rect = (selector: string) => {
