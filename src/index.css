@@ -4838,8 +4838,14 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
     padding-bottom: .75rem;
   }
 
+  /* Use the same width for the loading, ordinary and ranked cards so the
+     rail does not change spacing when its posters are mounted. */
+  [data-home-shelves] {
+    --home-phone-poster-width: clamp(6.5rem, 29vw, 7.75rem);
+  }
+
   [data-home-shelves] .home-row-skeleton[data-layout="poster"] [data-home-skeleton-card] {
-    width: clamp(8rem, 38vw, 10rem);
+    width: var(--home-phone-poster-width);
   }
 
   [data-home-shelves] .home-row-skeleton[data-layout="poster"] [data-home-skeleton-art] {
@@ -4871,7 +4877,8 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   }
 
   [data-home-shelves] .media-row--poster .cinematic-row-track > .media-row-card-slot {
-    width: clamp(8rem, 38vw, 10rem);
+    width: var(--home-phone-poster-width);
+    flex: 0 0 var(--home-phone-poster-width);
   }
 
   [data-home-shelves] .media-row--poster .cinematic-row-track > .media-row-card-slot > button,
@@ -4891,7 +4898,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(10.5rem, 42vw, 11.25rem) !important;
     --ranked-card-height: clamp(10.5rem, 42vw, 11.25rem) !important;
-    width: clamp(8rem, 38vw, 10rem) !important;
+    width: var(--home-phone-poster-width) !important;
   }
   html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-rank { display: none; }
   html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked [data-hero-viewport] {
