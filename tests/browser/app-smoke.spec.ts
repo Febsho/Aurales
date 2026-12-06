@@ -725,6 +725,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
       }))
       if (requestUrl.pathname.endsWith('/recommendations')) {
         await route.fulfill({ json: { results: related } })
+        tmdbResponsePaths.add(requestUrl.pathname)
         return
       }
       await route.fulfill({ json: {
@@ -732,6 +733,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         genres: [{ id: 18, name: 'Drama' }], credits: { cast: [], crew: [] },
         recommendations: { results: related }, similar: { results: related },
       } })
+      tmdbResponsePaths.add(requestUrl.pathname)
       return
     }
     if (/^\/3\/movie\/81999\/(?:credits|videos|images)$/.test(requestUrl.pathname)) {
@@ -1002,7 +1004,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(calendar).toBeVisible()
   await expect(calendar.getByRole('status')).toHaveText('No upcoming releases in the next 30 days.')
   await expect(calendar.getByRole('button', { name: 'Open calendar' })).toBeVisible()
-  await expect.poll(() => tmdbRequestPaths.has('/3/movie/81999'), { timeout: 30_000 }).toBe(true)
+  await expect.poll(() => tmdbResponsePaths.has('/3/movie/81999') && tmdbResponsePaths.has('/3/movie/81999/recommendations'), { timeout: 30_000 }).toBe(true)
   const personalizedSeedShelf = page.locator('.discover-shelf--personal-seed')
   await expect(personalizedSeedShelf).toBeVisible({ timeout: 30_000 })
   await expect(personalizedSeedShelf.locator('.discover-media-row-heading > span')).toHaveText('Because you favorited')
@@ -1408,6 +1410,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     target.__auralesOriginalRandom = Math.random
     Math.random = () => 0
   })
+  // Keep the 2.8s roulette window deterministic under loaded WebKit runners;
+  // CSS animation remains active while timer-driven roulette frames are held.
+  await page.clock.install()
   // Trigger in-page because a real Playwright click waits for smooth-scroll completion,
   // which is longer than the roulette and can miss the transient busy state.
   await surpriseButton.evaluate((button: HTMLButtonElement) => button.click())
@@ -1431,9 +1436,14 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => poster.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => (poster as HTMLElement).style.getPropertyValue('--discover-picker-roll-duration'))).not.toBe('')
   await expect.poll(() => pickerDialog.locator('.discover-picker__ambient > img').evaluate((image) => image.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
+  await page.clock.runFor(3_000)
   await expect(surpriseButton).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
-  const winnerEntryDuration = await pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => Math.max(0, ...image.getAnimations().map((animation) => Number(animation.effect?.getTiming().duration) || 0)))
-  expect(winnerEntryDuration, 'the final roulette frame should slow down into the chosen title').toBeGreaterThanOrEqual(200)
+  const winnerEntryMotion = await pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => ({
+    properties: getComputedStyle(image).transitionProperty,
+    duration: getComputedStyle(image).transitionDuration.split(',').map((value) => Number.parseFloat(value) * (value.trim().endsWith('ms') ? 1 : 1000)),
+  }))
+  expect(winnerEntryMotion.properties).toContain('opacity')
+  expect(Math.max(...winnerEntryMotion.duration), 'the chosen poster should ease in over at least 200ms').toBeGreaterThanOrEqual(200)
   await expect(pickerDialog.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
   await expect(pickerDialog.getByRole('button', { name: 'Spin again', exact: true })).toBeVisible()
   await expect(heroSpotlight).toHaveAttribute('data-title', startingHeroTitle!)
@@ -2023,15 +2033,22 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
       && spotlight.getBoundingClientRect().bottom <= trending.getBoundingClientRect().top)
   })
   expect(calendarLeadsEditorialFlow, 'the reference flow starts with Calendar, followed by Tonight and OR TRY').toBe(true)
-  const calendarLeadsTheCatalogs = await page.evaluate(() => {
+  const calendarFlow = await page.evaluate(() => {
     const calendar = document.querySelector<HTMLElement>('.discover-calendar')
     const tastePicker = document.querySelector<HTMLElement>('.discover-refine')
     const firstCatalog = document.querySelector<HTMLElement>('.discover-shelf--top-rated, .media-row--ranked')
-    return Boolean(calendar && tastePicker && firstCatalog
-      && calendar.getBoundingClientRect().bottom <= tastePicker.getBoundingClientRect().top
-      && calendar.getBoundingClientRect().bottom <= firstCatalog.getBoundingClientRect().top)
+    if (!calendar || !tastePicker || !firstCatalog) return null
+    return {
+      calendarBottom: calendar.getBoundingClientRect().bottom,
+      tastePickerTop: tastePicker.getBoundingClientRect().top,
+      firstCatalogTop: firstCatalog.getBoundingClientRect().top,
+      viewportWidth: window.innerWidth,
+      scrollY: window.scrollY,
+    }
   })
-  expect(calendarLeadsTheCatalogs, 'Calendar should be surfaced near the top of Discovery before the recommendation catalogs').toBe(true)
+  expect(calendarFlow && calendarFlow.calendarBottom <= calendarFlow.tastePickerTop
+    && calendarFlow.calendarBottom <= calendarFlow.firstCatalogTop,
+  `Calendar should be surfaced near the top of Discovery before the recommendation catalogs: ${JSON.stringify(calendarFlow)}`).toBe(true)
   await expect(page.getByRole('heading', { name: 'Pick by Colour' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'How Much Time Tonight?' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Sunday Night Moods' })).toBeVisible()

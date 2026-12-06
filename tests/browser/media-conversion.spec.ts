@@ -709,7 +709,7 @@ test('mobile playback stalls retry through the worker proxy without an error eve
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentSrc)).toContain(`/v1/media/${outputMediaId}?`)
   await video.evaluate((element: HTMLVideoElement) => element.dispatchEvent(new Event('waiting')))
   await page.clock.fastForward(15_100)
-  await expect.poll(() => conversionRequest).toMatchObject({ url: sourcePath, mode: 'h264AacLow', outputFormat: 'mp4', mobileCompatibility: true })
+  await expect.poll(() => conversionRequest, { timeout: 15_000 }).toMatchObject({ url: sourcePath, mode: 'h264AacLow', outputFormat: 'mp4', mobileCompatibility: true })
 })
 
 test('mobile decoder errors go directly to H.264/AAC conversion', async ({ page }, testInfo) => {

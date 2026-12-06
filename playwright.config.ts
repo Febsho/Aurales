@@ -5,7 +5,11 @@ export default defineConfig({
   outputDir: './test-results/browser',
   testMatch: '**/*.spec.ts',
   fullyParallel: true,
-  workers: 2,
+  // The Discovery smoke flow runs long animations and several mocked data
+  // sources. Running multiple browser projects at once starves WebKit timers
+  // on CI and produces false UI-state failures; keep CI deterministic while
+  // retaining two workers for faster local iteration.
+  workers: process.env.CI ? 1 : 2,
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:5175',
