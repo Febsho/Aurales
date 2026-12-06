@@ -56,7 +56,7 @@ describe('cinematic detail responsive and scroll contracts', () => {
     expect(css).not.toContain('.discover-hero')
     expect(css).toContain('.discover-spotlight { min-height: clamp(17.5rem, 33svh, 18rem);')
     expect(css).not.toContain('.discover-spotlight__ambient { display: block; }')
-    expect(css).toContain('grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 27vw, 7.25rem);')
+    expect(css).toContain('grid-template-columns: minmax(0, 1fr) clamp(5.25rem, 25vw, 6.25rem);')
     expect(css).toContain('.discover-spotlight__copy { z-index: 2; grid-column: 1; grid-row: 1; display: flex;')
     expect(css).toContain('.discover-spotlight__poster {')
     expect(css).toContain('.discover-page .media-row--poster .cinematic-row-track > .media-row-card-slot')
@@ -115,7 +115,8 @@ describe('cinematic detail responsive and scroll contracts', () => {
     const settingsSource = readFileSync(new URL('../../pages/SettingsPage.tsx', import.meta.url), 'utf8')
     expect(mediaCardSource).toContain('useAppStore((s) => s.homeCardAnimations) && !isMobileWebViewport()')
     expect(mediaRowSource).toContain('cinematicExpand={cinematicExpand && homeCardAnimations && !fixedHome && !isMobileWebViewport()}')
-    expect(mediaRowSource).toContain('element.scrollLeft < maxScroll - 2')
+    expect(mediaRowSource).toContain('const position = scrollTargetRef.current ?? element.scrollLeft')
+    expect(mediaRowSource).toContain('position < maxScroll - 2')
     expect(settingsSource).toContain('{!mobileWeb && <SettingRow label="Card focus animations"')
   })
 

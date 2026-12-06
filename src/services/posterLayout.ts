@@ -8,6 +8,16 @@ export type PosterFadeLength = 'short' | 'standard' | 'tall'
 export type PosterColorMode = 'artwork' | 'dark' | 'neutral'
 export const POSTER_EPISODE_SEGMENT_LIMIT = 10
 
+/** Preserve explicit rating visibility even when old style keys are present. */
+export function getPosterRatingVisibility(saved: Record<string, unknown>): boolean {
+  return saved.showRating !== false
+}
+
+/** A transparent title logo must not delay the underlying poster artwork. */
+export function isPosterArtworkReady(art: string | undefined, loadedArtwork: string): boolean {
+  return !art || loadedArtwork === art
+}
+
 /** Read only quality facts present on the item; never guess from a title or image. */
 export function getPosterTechnicalBadges(raw?: Record<string, unknown>): string[] {
   if (!raw) return []

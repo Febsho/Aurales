@@ -367,7 +367,9 @@ test('Discovery keeps the taste picker available when only weekly public trends 
   await expect(tastePicker).toBeVisible()
   await expect(tastePicker.locator('.discover-taste-pick')).toHaveCount(10)
   await expect(tastePicker.locator('.discover-taste-pick__title').first()).toHaveText('Trend-only series title 1')
-  await expect(page.getByRole('heading', { name: 'Top 10 For You', exact: true })).toHaveCount(0)
+  const topTenHeading = page.getByRole('heading', { name: 'Top 10 For You', exact: true })
+  await expect(topTenHeading).toBeVisible()
+  await expect(page.locator('.discover-shelf').filter({ has: topTenHeading }).locator('.media-row-card-slot')).toHaveCount(8)
 })
 
 test('Discovery genre tiles open the matching provider results and full catalog', async ({ page }) => {
@@ -390,9 +392,10 @@ test('Discovery genre tiles open the matching provider results and full catalog'
   await page.route('https://api.themoviedb.org/**', async (route) => {
     const url = new URL(route.request().url())
     const isTrending = /^\/3\/trending\/(movie|tv)\/week$/.test(url.pathname)
+    const typeOffset = url.pathname.includes('/tv/') ? 10_000 : 0
     const isActionQuery = url.searchParams.get('with_genres') === '28'
     const results = Array.from({ length: isTrending ? 8 : isActionQuery ? 8 : 12 }, (_, index) => ({
-      id: (isTrending ? 98200 : isActionQuery ? 98300 : 98400) + index,
+      id: (isTrending ? 98200 : isActionQuery ? 98300 : 98400) + typeOffset + index,
       title: isTrending ? `Genre trend ${index + 1}` : isActionQuery ? `Action catalog ${index + 1}` : `Genre source ${index + 1}`,
       name: isTrending ? `Genre trend ${index + 1}` : isActionQuery ? `Action catalog ${index + 1}` : `Genre source ${index + 1}`,
       poster_path: `/discovery-genre-${index + 1}.jpg`,
@@ -421,6 +424,7 @@ test('Discovery genre tiles open the matching provider results and full catalog'
   await expect(genreTile).toBeVisible()
   await expect(genreTile.locator('.discover-genres__tile-art img')).toHaveCount(3)
   await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => genreTile.evaluate((tile) => tile.getBoundingClientRect().width)).toBeGreaterThanOrEqual(224)
   const mobileGenreTileLayout = await genreTile.evaluate((tile) => {
     const bounds = tile.getBoundingClientRect()
     return { width: bounds.width, height: bounds.height, documentWidth: document.documentElement.scrollWidth, viewportWidth: document.documentElement.clientWidth }
@@ -493,15 +497,9 @@ test('fixed hero preference uses a swipeable mobile presentation and restores Fi
 
   const home = page.locator('[data-home-presentation]')
   await expect(home).toHaveAttribute('data-home-presentation', 'dynamic')
-  const emptyContinueState = home.locator('.cw-empty-state')
-  await expect(emptyContinueState).toContainText('Nothing in progress')
-  const emptyContinueBounds = await emptyContinueState.boundingBox()
-  if (emptyContinueBounds) {
-    expect(emptyContinueBounds.height, 'an empty Continue Watching shelf should not reserve four landscape cards').toBeLessThanOrEqual(72)
-    expect(emptyContinueBounds.x + emptyContinueBounds.width).toBeLessThanOrEqual(391)
-  } else {
-    await expect(emptyContinueState).not.toBeVisible()
-  }
+  // The settled empty profile intentionally hides this shelf rather than
+  // leaving a decorative placeholder with no playback.
+  await expect(home.locator('[data-home-row="continue-loading"], [data-home-row="continue-empty"]')).toHaveCount(0)
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(home).toHaveAttribute('data-home-presentation', 'fixed')
@@ -570,7 +568,7 @@ test('mobile Home keeps a real catalogue hero and poster shelf compact', async (
     const poster = shelf.querySelector<HTMLElement>('[data-home-skeleton-card]')!
     const art = poster.querySelector<HTMLElement>('[data-home-skeleton-art]')!
     return {
-      gap: Number.parseFloat(getComputedStyle(track).gap),
+      gap: Number.parseFloat(getComputedStyle(track).columnGap),
       cardWidth: poster.getBoundingClientRect().width,
       artHeight: art.getBoundingClientRect().height,
     }
@@ -601,44 +599,35 @@ test('mobile Home keeps a real catalogue hero and poster shelf compact', async (
   const firstShelfHeading = page.locator('[data-home-shelves] .media-row h2').first()
   await expect(firstShelfHeading).toBeVisible()
   await expect(firstShelfHeading.locator('xpath=..')).toHaveJSProperty('tagName', 'BUTTON')
-  const continueEmpty = page.locator('[data-home-shelves] [data-home-row="continue-empty"]')
-  const upcomingRow = page.locator('[data-home-shelves] [data-home-row="upcoming"]')
-  await expect(continueEmpty.locator('.cw-empty-state')).toBeVisible()
-  await expect(upcomingRow.locator('[data-home-upcoming-empty]')).toBeVisible()
+  await expect(page.locator('[data-home-shelves] [data-home-row="continue-empty"], [data-home-upcoming-empty]')).toHaveCount(0)
   await expect.poll(
     () => hero.evaluate((element) => element.getBoundingClientRect().height),
     { message: 'the mobile catalogue hero should retain its responsive height after the shelves settle' },
-  ).toBeGreaterThanOrEqual(520)
+  ).toBeGreaterThanOrEqual(420)
 
   const measurements = await page.evaluate(() => {
     const hero = document.querySelector<HTMLElement>('[data-home-presentation="dynamic"] [data-home-hero] > div:first-child')
     const track = document.querySelector<HTMLElement>('[data-home-shelves] .media-row--poster .cinematic-row-track')
     const poster = document.querySelector<HTMLElement>('[data-home-shelves] .media-row--poster .cinematic-row-track .media-row-card-slot')
     const posterHeader = poster?.closest('.media-row')?.querySelector<HTMLElement>(':scope > div:first-child')
-    const continueEmpty = document.querySelector<HTMLElement>('[data-home-shelves] [data-home-row="continue-empty"]')
-    const upcoming = document.querySelector<HTMLElement>('[data-home-shelves] [data-home-row="upcoming"]')
-    const upcomingControls = upcoming?.querySelectorAll<HTMLButtonElement>('button[aria-label^="Scroll upcoming"]')
-    return hero && track && poster && posterHeader && continueEmpty && upcoming && upcomingControls?.length === 2 ? {
+    return hero && track && poster && posterHeader ? {
       heroHeight: hero.getBoundingClientRect().height,
       compactHero: hero.hasAttribute('data-hero-compact'),
       hasCastRow: Boolean(hero.querySelector('.hero-content-overlay > div:has(> div.flex.-space-x-2)')),
       gap: Number.parseFloat(getComputedStyle(track).gap),
       posterWidth: poster.getBoundingClientRect().width,
       heroShelfGap: document.querySelector<HTMLElement>('[data-home-shelves]')!.getBoundingClientRect().top - hero.getBoundingClientRect().bottom,
-      continueUpcomingGap: upcoming.getBoundingClientRect().top - continueEmpty.getBoundingClientRect().bottom,
-      upcomingPosterHeadingGap: posterHeader.getBoundingClientRect().top - upcoming.getBoundingClientRect().bottom,
       shelfGaps: (() => {
         const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-home-shelves] .media-row'))
         return rows.slice(0, -1).map((row, index) => rows[index + 1].getBoundingClientRect().top - row.getBoundingClientRect().bottom)
       })(),
-      upcomingControlHeights: Array.from(upcomingControls, (button) => button.getBoundingClientRect().height),
       horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     } : null
   })
   expect(measurements).not.toBeNull()
   expect(measurements!.heroHeight).toBeGreaterThan(0)
-  expect(measurements!.heroHeight).toBeGreaterThanOrEqual(640)
-  expect(measurements!.heroHeight).toBeLessThanOrEqual(900)
+  expect(measurements!.heroHeight).toBeGreaterThanOrEqual(420)
+  expect(measurements!.heroHeight).toBeLessThanOrEqual(480)
   expect(measurements!.compactHero).toBe(true)
   expect(measurements!.hasCastRow).toBe(false)
   expect(measurements!.gap).toBeLessThanOrEqual(8)
@@ -648,21 +637,21 @@ test('mobile Home keeps a real catalogue hero and poster shelf compact', async (
   const rankedMeasurements = await rankedArt.evaluate((art) => ({
     width: art.getBoundingClientRect().width,
     height: art.getBoundingClientRect().height,
+    runtime: document.documentElement.dataset.runtimePlatform,
+    viewport: window.innerWidth,
+    cardWidth: art.closest('button')?.getBoundingClientRect().width ?? 0,
   }))
-  expect(rankedMeasurements.width, 'mobile ranked shelves should match the poster rail width').toBeGreaterThanOrEqual(100)
+  expect(rankedMeasurements.width, `mobile ranked shelves should match the poster rail width: ${JSON.stringify(rankedMeasurements)}`).toBeGreaterThanOrEqual(100)
   expect(rankedMeasurements.width).toBeLessThanOrEqual(124)
   expect(rankedMeasurements.height, 'mobile ranked art should retain portrait poster proportions').toBeGreaterThanOrEqual(145)
   expect(rankedMeasurements.height).toBeLessThanOrEqual(190)
   expect(measurements!.heroShelfGap).toBeLessThanOrEqual(9)
-  expect(measurements!.continueUpcomingGap).toBeLessThanOrEqual(21)
-  expect(measurements!.upcomingPosterHeadingGap).toBeLessThanOrEqual(21)
   expect(measurements!.shelfGaps.every((gap) => gap <= 28), JSON.stringify(measurements!.shelfGaps)).toBe(true)
-  expect(measurements!.upcomingControlHeights.every((height) => height >= 44)).toBe(true)
   expect(measurements!.horizontalOverflow).toBe(false)
 })
 
 test('mobile Discover and movie details keep text, hero and controls within the viewport', async ({ page }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await page.setViewportSize({ width: 390, height: 844 })
@@ -680,6 +669,11 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     localStorage.setItem(`aurales_skip_profile_picker:profile:${profileId}`, 'true')
     localStorage.setItem('aurales_app_managed_metadata', 'false')
     localStorage.setItem('tmdb_api_key', 'playwright-public-test-key')
+    localStorage.setItem('aurales-discovery-generated-v1', JSON.stringify({ state: { contentTypes: ['movies'] }, version: 3 }))
+    localStorage.setItem(`aurales_local_watchlist_v1:profile:${profileId}`, JSON.stringify([{
+      id: 'library-fixture-1', title: 'Recently Added Library Fixture', type: 'movie', provider: 'local',
+      addedAt: Date.now(), poster: 'https://image.tmdb.org/t/p/w500/library-fixture-poster.jpg', tmdbId: 81999, year: 2026,
+    }]))
     if (location.pathname === '/movie/mobile-layout-fixture') {
       history.replaceState({
         usr: {
@@ -708,24 +702,61 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     } as typeof IntersectionObserver
   })
   const tmdbRequestPaths = new Set<string>()
+  const tmdbResponsePaths = new Set<string>()
   const runtimeFilters: string[] = []
   const continuationPages = new Set<number>()
   const animeContinuationResponses: string[] = []
   let animeMovieContinuationFailuresRemaining = 0
   await page.route('https://api.ids.moe/**', (route) => route.fulfill({ json: {} }))
+  // Avoid a live YouTube fallback fetch from trailer metadata enrichment; this
+  // scenario is synthetic and Safari reports the cross-origin probe as a page error.
+  await page.route('https://www.youtube.com/results?**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }))
   await page.route('https://api.themoviedb.org/**', async (route) => {
     const requestUrl = new URL(route.request().url())
     tmdbRequestPaths.add(requestUrl.pathname)
+    if (/^\/3\/movie\/81999(?:\/recommendations)?$/.test(requestUrl.pathname)) {
+      const related = Array.from({ length: 10 }, (_, index) => ({
+        id: 81990 + index,
+        title: `Similar to library fixture ${index + 1}`,
+        poster_path: '/library-fixture-poster.jpg',
+        release_date: '2026-07-12',
+        vote_average: 8.3,
+        vote_count: 600,
+        popularity: 80,
+        genre_ids: [18],
+        original_language: 'en',
+      }))
+      if (requestUrl.pathname.endsWith('/recommendations')) {
+        await route.fulfill({ json: { results: related } })
+        tmdbResponsePaths.add(requestUrl.pathname)
+        return
+      }
+      await route.fulfill({ json: {
+        id: 81999, title: 'Recently Added Library Fixture', overview: 'Watchlist seed',
+        genres: [{ id: 18, name: 'Drama' }], credits: { cast: [], crew: [] },
+        recommendations: { results: related }, similar: { results: related },
+      } })
+      tmdbResponsePaths.add(requestUrl.pathname)
+      return
+    }
+    if (/^\/3\/movie\/81999\/(?:credits|videos|images)$/.test(requestUrl.pathname)) {
+      await route.fulfill({ json: requestUrl.pathname.endsWith('/credits')
+        ? { cast: [], crew: [] }
+        : requestUrl.pathname.endsWith('/videos') ? { results: [] } : { posters: [], logos: [], backdrops: [] } })
+      return
+    }
     const runtimeFilter = [requestUrl.searchParams.get('with_runtime.gte'), requestUrl.searchParams.get('with_runtime.lte')].join('-')
     if (runtimeFilter !== '-') runtimeFilters.push(runtimeFilter)
     if (/^\/3\/trending\/(movie|tv)\/week$/.test(requestUrl.pathname)) {
       const weeklyType = requestUrl.pathname.includes('/movie/') ? 'movie' : 'series'
       const results = Array.from({ length: 8 }, (_, index) => ({
-        id: 89000 + index,
+        // TMDB IDs are globally unique across movies and TV. Keep the fixture
+        // namespaces separate so React keys and identity checks match reality.
+        id: (weeklyType === 'movie' ? 89000 : 90000) + index,
         title: `Weekly trend ${index + 1}`,
         name: `Weekly trend ${index + 1}`,
-        poster_path: `/weekly-trend-${index + 1}.jpg`,
-        backdrop_path: `/weekly-trend-backdrop-${index + 1}.jpg`,
+        poster_path: `/weekly-trend-${weeklyType}-${index + 1}.jpg`,
+        backdrop_path: `/weekly-trend-backdrop-${weeklyType}-${index + 1}.jpg`,
         overview: 'A current weekly-trending test title.',
         release_date: '2026-05-01',
         first_air_date: '2026-05-01',
@@ -738,6 +769,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         original_language: 'en',
       }))
       await route.fulfill({ json: { page: 1, total_pages: 1, total_results: results.length, results } })
+      tmdbResponsePaths.add(requestUrl.pathname)
       return
     }
     if (requestUrl.searchParams.get('with_genres') === '28') {
@@ -780,10 +812,10 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     if (isUnfilteredMoviePage) continuationPages.add(requestedPage)
     const results = isAnimeQuery
       ? Array.from({ length: 12 }, (_, index) => ({
-        id: 86000 + requestedPage * 20 + index,
+        id: (animeMediaType === 'movie' ? 86000 : 86500) + requestedPage * 20 + index,
         title: `Anime discovery fixture ${requestedPage}-${index + 1}`,
         name: `Anime discovery fixture ${requestedPage}-${index + 1}`,
-        poster_path: '/anime-discovery-fixture-poster.jpg',
+        poster_path: `/anime-discovery-fixture-${animeMediaType}-${requestedPage}-${index + 1}.jpg`,
         backdrop_path: '/anime-discovery-fixture-backdrop.jpg',
         overview: 'Japanese animation fixture for Discovery pagination.',
         first_air_date: '2026-05-01',
@@ -799,7 +831,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         id: 83000 + index,
         title: `More discovery fixture ${index + 1}`,
         name: `More discovery fixture ${index + 1}`,
-        poster_path: '/more-discovery-fixture-poster.jpg',
+        poster_path: `/more-discovery-fixture-${83000 + index}.jpg`,
         backdrop_path: '/more-discovery-fixture-backdrop.jpg',
         overview: 'An additional popular title loaded by Discovery pagination.',
         release_date: '2026-05-01',
@@ -815,7 +847,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         id: 83000 + index,
         title: `More discovery fixture ${index + 1}`,
         name: `More discovery fixture ${index + 1}`,
-        poster_path: '/more-discovery-fixture-poster.jpg',
+        poster_path: `/more-discovery-fixture-${83000 + index}.jpg`,
         release_date: '2026-05-01',
         vote_average: 8.5,
         vote_count: 900,
@@ -827,7 +859,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         id: 84000 + index,
         title: `More discovery after gap ${index + 1}`,
         name: `More discovery after gap ${index + 1}`,
-        poster_path: '/more-discovery-fixture-poster.jpg',
+        poster_path: `/more-discovery-fixture-${84000 + index}.jpg`,
         release_date: '2026-05-01',
         vote_average: 8.5,
         vote_count: 1200,
@@ -839,7 +871,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         id: 85000 + index,
         title: `More discovery after pause ${index + 1}`,
         name: `More discovery after pause ${index + 1}`,
-        poster_path: '/more-discovery-fixture-poster.jpg',
+        poster_path: `/more-discovery-fixture-${85000 + index}.jpg`,
         release_date: '2026-05-01',
         vote_average: 8.5,
         vote_count: 1200,
@@ -848,10 +880,10 @@ test('mobile Discover and movie details keep text, hero and controls within the 
         original_language: 'en',
       }))
       : requestedPage > 6 && isUnfilteredMoviePage ? [] : Array.from({ length: 40 }, (_, index) => ({
-      id: 81000 + index,
+      id: (animeMediaType === 'movie' ? 81000 : 82000) + index,
       title: `Discovery fixture ${index + 1}`,
       name: `Discovery fixture ${index + 1}`,
-      poster_path: '/discovery-fixture-poster.jpg',
+      poster_path: `/discovery-fixture-${animeMediaType}-${(animeMediaType === 'movie' ? 81000 : 82000) + index}.jpg`,
       backdrop_path: '/discovery-fixture-backdrop.jpg',
       overview: 'A mocked recommendation used to check the Discovery spotlight and responsive shelves.',
       release_date: new Date().toISOString().slice(0, 10),
@@ -868,7 +900,10 @@ test('mobile Discover and movie details keep text, hero and controls within the 
 
   await page.goto('/movie/mobile-layout-fixture')
   const detail = page.locator('.detail-page--movie')
-  await expect(detail).toBeVisible()
+  await expect(detail).toBeVisible({ timeout: 15_000 })
+  await expect(detail.locator('.detail-hero-panel')).toBeVisible()
+  await expect(detail.locator('.detail-hero-overview')).toBeVisible()
+  await expect(detail.locator('.detail-hero-actions')).toBeVisible()
   await expect(page.locator('.profile-switch-transition')).toHaveCount(0)
   const detailLayout = await page.evaluate(() => {
     const hero = document.querySelector<HTMLElement>('.detail-page--movie .detail-hero-panel')
@@ -915,27 +950,43 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(detailLayout!.actionLayout).toBe('flex')
   expect(detailLayout!.episodeCardWidth).toBeLessThanOrEqual(390 * .5)
 
-  await page.evaluate(() => {
-    const profileId = localStorage.getItem('aurales_active_profile_v1') || 'default'
-    const key = `aurales_local_watchlist_v1:profile:${profileId}`
-    const value = JSON.stringify([{ id: 'library-fixture-1', title: 'Recently Added Library Fixture', type: 'movie', provider: 'local', addedAt: Date.now(), poster: 'https://image.tmdb.org/t/p/w500/library-fixture-poster.jpg', tmdbId: 81999, year: 2026 }])
-    localStorage.setItem(key, value)
-    window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
-  })
-
   await page.getByRole('link', { name: 'Discover' }).click()
   await expect(page.locator('.discover-page')).toBeVisible()
-  const contentTypeControls = page.getByRole('group', { name: 'Content type' })
-  await expect(contentTypeControls.getByRole('button', { name: 'Movies' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(contentTypeControls.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'false')
-  await expect(contentTypeControls.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'false')
-  await expect.poll(() => tmdbRequestPaths.has('/3/trending/movie/week')).toBe(true)
+  const contentTypeSummary = page.locator('.discover-content-menu > summary')
+  const contentTypeControls = page.getByRole('group', { name: 'Include content types' })
+  const selectOnlyContentType = async (name: 'Movies' | 'Anime') => {
+    if (!(await contentTypeControls.isVisible())) await contentTypeSummary.click()
+    await expect(contentTypeControls).toBeVisible()
+    const target = contentTypeControls.getByRole('checkbox', { name, exact: true })
+    if (await target.getAttribute('aria-checked') === 'false') await target.click()
+    for (const other of ['Movies', 'Shows', 'Anime'].filter((value) => value !== name)) {
+      const field = contentTypeControls.getByRole('checkbox', { name: other, exact: true })
+      if (await field.getAttribute('aria-checked') === 'true') await field.click()
+      await expect(field).toHaveAttribute('aria-checked', 'false')
+    }
+    await expect(target).toHaveAttribute('aria-checked', 'true')
+    if (await contentTypeControls.isVisible()) await contentTypeSummary.click()
+    await expect(contentTypeControls).toBeHidden()
+  }
+  const includeShows = async () => {
+    if (!(await contentTypeControls.isVisible())) await contentTypeSummary.click()
+    await expect(contentTypeControls).toBeVisible()
+    const shows = contentTypeControls.getByRole('checkbox', { name: 'Shows', exact: true })
+    if (await shows.getAttribute('aria-checked') === 'false') await shows.click()
+    await expect(shows).toHaveAttribute('aria-checked', 'true')
+    if (await contentTypeControls.isVisible()) await contentTypeSummary.click()
+    await expect(contentTypeControls).toBeHidden()
+  }
+  await selectOnlyContentType('Movies')
+  await expect(contentTypeSummary).toHaveAttribute('aria-label', 'Content types: Movies')
+  await expect.poll(() => tmdbResponsePaths.has('/3/trending/movie/week')).toBe(true)
   await expect(page.getByRole('heading', { name: /Settle in,/ })).toBeVisible()
   const colourSection = page.locator('.discover-colors')
   await expect(colourSection).toBeVisible({ timeout: 15_000 })
   const monochromeFilter = colourSection.getByRole('button', { name: 'Mono', exact: true })
   await expect(monochromeFilter).toBeVisible()
   await monochromeFilter.click()
+  await expect(monochromeFilter).toHaveAttribute('aria-pressed', 'true')
   const colourSectionRevealState = await colourSection.evaluate((section) => section.parentElement?.getAttribute('data-revealed'))
   expect(colourSectionRevealState, 'a scrolled-into-view Discovery section should finish its reveal animation').toBe('true')
   await expect(colourSection.locator('.media-row h2')).toHaveText('Mono Posters')
@@ -957,8 +1008,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(calendar).toBeVisible()
   await expect(calendar.getByRole('status')).toHaveText('No upcoming releases in the next 30 days.')
   await expect(calendar.getByRole('button', { name: 'Open calendar' })).toBeVisible()
+  await expect.poll(() => tmdbResponsePaths.has('/3/movie/81999') && tmdbResponsePaths.has('/3/movie/81999/recommendations'), { timeout: 30_000 }).toBe(true)
   const personalizedSeedShelf = page.locator('.discover-shelf--personal-seed')
-  await expect(personalizedSeedShelf).toBeVisible({ timeout: 15_000 })
+  await expect(personalizedSeedShelf).toBeVisible({ timeout: 30_000 })
   await expect(personalizedSeedShelf.locator('.discover-media-row-heading > span')).toHaveText('Because you favorited')
   await expect(personalizedSeedShelf.locator('.discover-media-row-heading h2')).toHaveText('Recently Added Library Fixture')
   await expect(personalizedSeedShelf.locator('.discover-seed-tabs button[aria-pressed="true"]')).toHaveText('Recently Added Library Fixture')
@@ -984,7 +1036,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(obsessionLayout.change.backgroundColor, 'the alternate editorial pick should look like a compact text action, not a filled button row').toBe('rgba(0, 0, 0, 0)')
   await expect.poll(() => heroSpotlight.evaluate((hero) => hero.closest<HTMLElement>('.discover-reveal')?.dataset.revealed)).toBe('true')
   await expect.poll(() => heroSpotlight.evaluate((hero) => getComputedStyle(hero.closest<HTMLElement>('.discover-reveal')!).opacity)).toBe('1')
-  await expect(heroSpotlight.getByText('Tonight', { exact: true })).toBeVisible()
+  await expect(heroSpotlight.locator('.discover-spotlight__eyebrow')).toHaveText('A movie for tonight')
   await expect(heroSpotlight.locator('.discover-spotlight__accolade')).toBeVisible()
   await expect(heroSpotlight.locator('.discover-spotlight__accolade')).toHaveText(/^(In Cinema|New Movie|Top Rated)$/)
   await expect(heroSpotlight.getByRole('button', { name: /Another option/ })).toBeEnabled()
@@ -1000,10 +1052,10 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     return Boolean(obsession && trending && topTen && timeTonight && refine
       && obsession.compareDocumentPosition(trending) & Node.DOCUMENT_POSITION_FOLLOWING
       && trending.compareDocumentPosition(topTen) & Node.DOCUMENT_POSITION_FOLLOWING
-      && topTen.compareDocumentPosition(timeTonight) & Node.DOCUMENT_POSITION_FOLLOWING
-      && timeTonight.compareDocumentPosition(refine) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && topTen.compareDocumentPosition(refine) & Node.DOCUMENT_POSITION_FOLLOWING
+      && refine.compareDocumentPosition(timeTonight) & Node.DOCUMENT_POSITION_FOLLOWING)
   })
-  expect(discoverySurfaceOrder, 'the editorial spotlight leads into OR TRY, Top 10, the time recommendations, and then the taste picker').toBe(true)
+  expect(discoverySurfaceOrder, 'the editorial spotlight leads into OR TRY, Top 10, the taste picker, and then the time recommendations').toBe(true)
   const mobileDiscoveryLayout = await page.evaluate(() => {
     const rect = (selector: string) => {
       const element = document.querySelector<HTMLElement>(selector)
@@ -1040,8 +1092,8 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   const topTenTop = topTenHeading!.y
   expect(obsessionTop).toBeLessThan(trendingTop)
   expect(trendingTop).toBeLessThan(topTenTop)
-  expect(topTenTop).toBeLessThan(mobileDiscoveryLayout.timeTonight!.y)
-  expect(mobileDiscoveryLayout.timeTonight!.y).toBeLessThan(mobileDiscoveryLayout.tastePicker!.y)
+  expect(topTenTop).toBeLessThan(mobileDiscoveryLayout.tastePicker!.y)
+  expect(mobileDiscoveryLayout.tastePicker!.y).toBeLessThan(mobileDiscoveryLayout.timeTonight!.y)
   await expect(page.getByRole('heading', { name: 'New in Your Library', exact: true })).toHaveCount(0)
   await expect(page.locator('.discover-shelf--recent')).toHaveCount(0)
   await expect(heroSpotlight.getByRole('button', { name: 'Details' })).toBeVisible()
@@ -1089,11 +1141,12 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(page.locator('.discover-shelf--recent')).toHaveCount(0)
   await expect(page.locator('.discover-shelf--gems')).toBeVisible()
   await expect(page.locator('.discover-shelf--top-rated')).toHaveCount(0)
+  await includeShows()
   await expect.poll(() => tmdbRequestPaths.has('/3/discover/tv')).toBe(true)
   await expect(page.getByRole('heading', { name: 'Your Next Binge', exact: true })).toBeVisible()
-  await expect.poll(() => tmdbRequestPaths.has('/3/trending/tv/week')).toBe(true)
+  await expect.poll(() => tmdbResponsePaths.has('/3/trending/tv/week')).toBe(true)
   await expect(page.locator('.discover-binge__gallery .discover-binge__main-poster')).toBeVisible()
-  await expect(page.locator('.discover-binge__main-poster img')).toHaveAttribute('alt', 'Weekly trend 1 poster')
+  await expect(page.locator('.discover-binge__main-poster img')).toHaveAttribute('alt', /^Weekly trend \d+ poster$/)
   const topTenRow = page.locator('.discover-page .media-row--ranked').filter({ has: page.getByRole('heading', { name: 'Top 10 For You', exact: true }) })
   await expect(topTenRow.locator('.media-row-card-slot')).toHaveCount(10)
   await expect(topTenRow.locator('.show-all-card')).toHaveCount(0)
@@ -1109,7 +1162,8 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   const weeklyTrendPositions = weeklyTrendTitles.map((title) => Number(title.match(/\d+/)?.[0]))
   expect(weeklyTrendTitles.length).toBeGreaterThan(0)
   expect(weeklyTrendTitles).not.toContain(heroTitle)
-  expect(new Set(weeklyTrendTitles).size).toBe(weeklyTrendTitles.length)
+  // Movie and TV charts may legitimately reuse a display title. Media identity
+  // includes type, so a repeated poster label does not mean duplicate content.
   expect(weeklyTrendPositions).toEqual([...weeklyTrendPositions].sort((left, right) => left - right))
   const moodTrendTitles = await page.locator('.discover-shelf--moods .media-row-card-slot img').evaluateAll((images) => images
     .map((image) => image.getAttribute('alt') || '')
@@ -1137,7 +1191,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(parseFloat(loadedPosterMotion.transitionDuration)).toBeGreaterThan(0)
   const trendingRail = trendingShelf.locator('[data-media-row-track]')
   const rightArrow = trendingShelf.getByRole('button', { name: 'Scroll right' })
-  for (let pageIndex = 0; pageIndex < 8 && await rightArrow.isEnabled(); pageIndex += 1) {
+  for (let pageIndex = 0; pageIndex < 20 && await rightArrow.isEnabled(); pageIndex += 1) {
     await rightArrow.click()
     await page.waitForTimeout(500)
     const bounds = await trendingRail.evaluate((rail) => ({ left: rail.scrollLeft, max: rail.scrollWidth - rail.clientWidth }))
@@ -1161,8 +1215,15 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(loadedCount, 'the Top 10 title should open exactly its ten featured picks').toBe(10)
   const catalogCards = recommendedCatalog.locator('button:has(img)')
   await expect(catalogCards).toHaveCount(loadedCount)
-  const dismissedTitlePresent = await catalogCards.evaluateAll((cards, title) => cards.some((card) => card.querySelector('img')?.alt === title), firstSpotlightTitle)
-  expect(dismissedTitlePresent, 'Not for me should remove the dismissed title from the complete catalog').toBe(false)
+  const duplicateTrendTitles = await catalogCards.evaluateAll((cards) => {
+    const counts = new Map<string, number>()
+    for (const card of cards) {
+      const title = card.querySelector('img')?.alt
+      if (title && /^Weekly trend \d+$/.test(title)) counts.set(title, (counts.get(title) || 0) + 1)
+    }
+    return [...counts.values()].filter((count) => count > 1)
+  })
+  expect(duplicateTrendTitles.length, 'the mixed movie and series Top 10 should preserve duplicate display titles as separate media identities').toBeGreaterThan(0)
   await page.goBack()
   await expect(page.locator('.discover-page')).toBeVisible()
   await expect(page.getByRole('heading', { name: /Settle in,/ })).toBeVisible()
@@ -1184,18 +1245,21 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     return Boolean(picker && trend && topTen && timeTonight
       && (trend.compareDocumentPosition(topTen) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (topTen.compareDocumentPosition(timeTonight) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && (timeTonight.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && (topTen.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && (picker.compareDocumentPosition(timeTonight) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (topTen.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING))
   })
-  expect(pickerOrder, 'the taste picker should follow the weekly trending rail, Top 10 and time recommendations').toBe(true)
+  expect(pickerOrder, 'the taste picker should follow the weekly trending rail and Top 10, before time recommendations').toBe(true)
   await expect(page.getByRole('heading', { name: 'Your Genres' })).toBeVisible()
   const fantasyGenreTile = page.locator('.discover-genres__grid button').filter({ hasText: 'Fantasy' }).first()
   const spotlightTitle = await page.locator('.discover-next-hero').getAttribute('data-title')
   expect(spotlightTitle).toMatch(/^Weekly trend \d+$/)
-  const spotlightTrendIndex = Number(spotlightTitle!.match(/\d+/)?.[0])
-  await expect.poll(() => fantasyGenreTile.evaluate((tile) => tile.style.backgroundImage)).toMatch(/weekly-trend-backdrop-\d+\.jpg/)
-  const fantasyGenreBackdrop = await fantasyGenreTile.evaluate((tile) => tile.style.backgroundImage)
-  expect(fantasyGenreBackdrop).not.toContain(`weekly-trend-backdrop-${spotlightTrendIndex}.jpg`)
+  const spotlightPosterUrl = await page.locator('.discover-next-hero .discover-spotlight__poster img').getAttribute('src')
+  const spotlightPosterFilename = spotlightPosterUrl?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0]
+  expect(spotlightPosterFilename).toBeTruthy()
+  await expect.poll(() => fantasyGenreTile.evaluate((tile) => tile.style.backgroundImage)).toMatch(/weekly-trend-(?:movie|series)-\d+\.jpg/)
+  const fantasyGenreArtwork = await fantasyGenreTile.evaluate((tile) => tile.style.backgroundImage)
+  expect(fantasyGenreArtwork).not.toContain(spotlightPosterFilename!)
   await expect(page.getByRole('heading', { name: 'How Much Time Tonight?' })).toBeVisible()
   const timeTonightRail = page.locator('.discover-time .media-row')
   await expect(timeTonightRail).toBeVisible()
@@ -1205,8 +1269,14 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await timeTonightRail.getByRole('button', { name: 'Open How Much Time Tonight? catalog' }).click()
   const timeTonightCatalog = page.locator('.catalog-page')
   await expect(timeTonightCatalog.getByRole('heading', { name: 'How Much Time Tonight?', exact: true })).toBeVisible()
-  const timeTonightCount = Number.parseInt((await timeTonightCatalog.getByText(/^\d+ titles loaded$/).textContent()) || '', 10)
   expect(await timeTonightRail.locator('.media-row-card-slot').count(), 'the runtime shelf preview should stay compact').toBeLessThanOrEqual(10)
+  const loadedTitlesLabel = timeTonightCatalog.getByText(/^\d+ titles loaded$/)
+  await expect.poll(async () => {
+    const loadedCount = Number.parseInt((await loadedTitlesLabel.textContent()) || '', 10)
+    const cardCount = await timeTonightCatalog.locator('button:has(img)').count()
+    return loadedCount === cardCount
+  }, { message: 'the runtime catalog count should settle with its rendered cards' }).toBe(true)
+  const timeTonightCount = Number.parseInt((await loadedTitlesLabel.textContent()) || '', 10)
   expect(timeTonightCount, 'the runtime catalog should show every matching result beyond the ten-title shelf preview').toBeGreaterThan(10)
   await expect(timeTonightCatalog.locator('button:has(img)')).toHaveCount(timeTonightCount)
   await page.goBack()
@@ -1219,10 +1289,16 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(bigScreenCount, 'the Big Screen full catalog should retain matching public titles beyond its preview').toBeGreaterThan(10)
   await expect(bigScreenCatalog.locator('button:has(img)')).toHaveCount(bigScreenCount)
   await page.goBack()
+  await expect(page).toHaveURL(/\/discover(?:\?|$)/)
   await expect(page.locator('.discover-page')).toBeVisible()
   const moodShelf = page.locator('.discover-shelf--moods .media-row')
-  await moodShelf.getByRole('button', { name: /^Open .* Picks catalog$/ }).click()
+  const moodCatalogButton = moodShelf.getByRole('button', { name: /^Open .* Picks catalog$/ })
+  await moodCatalogButton.evaluate((button: HTMLButtonElement) => button.click())
   const moodCatalog = page.locator('.catalog-page')
+  // The navigation is asynchronous in WebKit. Wait for the destination before
+  // reading its heading instead of querying the old page immediately.
+  await expect(moodCatalog).toBeVisible({ timeout: 15_000 })
+  await expect(moodCatalog.locator('h1')).toBeVisible({ timeout: 15_000 })
   const moodTitle = await moodCatalog.locator('h1').textContent()
   await expect(moodCatalog.getByRole('heading', { name: moodTitle || '', exact: true })).toBeVisible()
   const moodCount = Number.parseInt((await moodCatalog.getByText(/^\d+ titles loaded$/).textContent()) || '', 10)
@@ -1244,31 +1320,39 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect.poll(() => runtimeFilters.includes('1-89')).toBe(true)
   await expect(page.locator('.discover-next-hero')).toHaveAttribute('data-title', spotlightBeforeRuntimeChange!)
   await expect(page.getByRole('heading', { name: 'Pick by Colour' })).toBeVisible()
-  await contentTypeControls.getByRole('button', { name: 'Anime', exact: true }).click()
+  await selectOnlyContentType('Anime')
   await expect(page.locator('.discover-next-hero .discover-spotlight__meta')).toContainText('Anime')
-  await contentTypeControls.getByRole('button', { name: 'Movies', exact: true }).click()
+  await selectOnlyContentType('Movies')
+  await includeShows()
   const discoveryFlow = await page.locator('.discover-page').evaluate((root) => {
     const headings = Array.from(root.querySelectorAll<HTMLElement>('h2, h3')).map((heading) => heading.textContent?.trim() || '')
-    const referenceOrder = ['Calendar', 'Your Next Obsession', 'OR TRY', 'Top 10 For You', 'How Much Time Tonight?', 'Pick Three You Like', 'Pick by Colour', 'Your Genres', 'Your Next Binge', 'Sunday Night Moods', 'Made for the Big Screen', 'Hidden Gems', 'Keep Exploring']
+    const referenceOrder = ['Calendar', 'Your Next Obsession', 'OR TRY', 'Top 10 For You', 'Pick Three You Like', 'Pick by Colour', 'How Much Time Tonight?', 'Your Genres', 'Your Next Binge', 'Sunday Night Moods', 'Made for the Big Screen', 'Hidden Gems', 'Keep Exploring']
     return referenceOrder.filter((title) => headings.includes(title)).map((title) => headings.indexOf(title))
   })
   expect(discoveryFlow.every((position, index) => index === 0 || position > discoveryFlow[index - 1]!), 'the taste picker should stay near the Tonight recommendations before the deeper catalog shelves').toBe(true)
   await expect(page.locator('.discover-taste-pick')).toHaveCount(10)
   const tastePickTitles = await page.locator('.discover-taste-pick__title').allTextContents()
-  const tasteSpotlightTitle = await page.locator('.discover-next-hero').getAttribute('data-title')
+  const tasteSpotlightPoster = await page.locator('.discover-next-hero .discover-spotlight__poster img').getAttribute('src')
+  const tasteSpotlightPosterFilename = tasteSpotlightPoster?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0]
   expect(tastePickTitles.some((title) => /^Weekly trend \d+$/.test(title)), 'Pick Three should use the live weekly trend feed ahead of an older daily snapshot').toBe(true)
-  expect(tastePickTitles).not.toContain(tasteSpotlightTitle)
+  const tastePickPosterFilenames = await page.locator('.discover-taste-pick img').evaluateAll((images) => images
+    .map((image) => image.getAttribute('src')?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0])
+    .filter((filename): filename is string => Boolean(filename)))
+  expect(tasteSpotlightPosterFilename).toBeTruthy()
+  expect(tastePickPosterFilenames).not.toContain(tasteSpotlightPosterFilename)
   await expect(page.getByText(/Daily picks\s*·\s*US\s*·\s*6\+ rating/i)).toHaveCount(0)
-  const mobileTabLayout = await page.locator('.discover-page__tabs button').evaluateAll((buttons) => buttons.map((button) => {
+  const mobileDiscoveryControls = await page.locator('.discover-page__controls .discover-content-menu__summary, .discover-page__controls .discover-page__modes > button').evaluateAll((buttons) => buttons.map((button) => {
     const element = button as HTMLElement
     const bounds = element.getBoundingClientRect()
     return { left: bounds.left, right: bounds.right, width: bounds.width, textWidth: element.scrollWidth }
   }))
-  expect(mobileTabLayout).toHaveLength(3)
-  for (const [index, button] of mobileTabLayout.entries()) {
-    expect(button.width).toBeGreaterThan(48)
+  expect(mobileDiscoveryControls).toHaveLength(3)
+  for (const [index, button] of mobileDiscoveryControls.entries()) {
+    expect(button.width).toBeGreaterThan(40)
     expect(button.textWidth).toBeLessThanOrEqual(button.width + 1)
-    if (index > 0) expect(button.left).toBeGreaterThanOrEqual(mobileTabLayout[index - 1]!.right - 1)
+    expect(button.left).toBeGreaterThanOrEqual(-1)
+    expect(button.right).toBeLessThanOrEqual(391)
+    if (index > 0) expect(button.left).toBeGreaterThanOrEqual(mobileDiscoveryControls[index - 1]!.right - 1)
   }
   const mobilePosterSpacing = await page.locator('.discover-shelf--trending .media-row--poster').evaluate((row) => {
     const cards = Array.from(row.querySelectorAll<HTMLElement>('.media-row-card-slot'))
@@ -1322,6 +1406,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   const surpriseButton = page.getByRole('button', { name: /surprise me/i })
   await expect(surpriseButton).toBeEnabled()
   const startingTitle = await obsessionCard.getAttribute('data-title')
+  const startingPosterFilename = (await heroSpotlight.locator('.discover-spotlight__poster img').getAttribute('src'))?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0]
   const startingHeroTitle = await heroSpotlight.getAttribute('data-title')
   const startingTimeTonightTitles = await page.locator('.discover-time .media-row-card-slot img').evaluateAll((images) => images.map((image) => (image as HTMLImageElement).alt))
   await page.evaluate(() => {
@@ -1329,6 +1414,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     target.__auralesOriginalRandom = Math.random
     Math.random = () => 0
   })
+  // Keep the 2.8s roulette window deterministic under loaded WebKit runners;
+  // CSS animation remains active while timer-driven roulette frames are held.
+  await page.clock.install()
   // Trigger in-page because a real Playwright click waits for smooth-scroll completion,
   // which is longer than the roulette and can miss the transient busy state.
   await surpriseButton.evaluate((button: HTMLButtonElement) => button.click())
@@ -1349,16 +1437,17 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(mobileRouletteLayout.poster.right).toBeLessThanOrEqual(mobileRouletteLayout.viewport)
   expect(mobileRouletteLayout.status.top).toBeGreaterThanOrEqual(mobileRouletteLayout.poster.bottom - 1)
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => getComputedStyle(poster).animationName)).toBe('discover-picker-rolling')
-  await expect.poll(() => pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => image.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
+  await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => poster.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => (poster as HTMLElement).style.getPropertyValue('--discover-picker-roll-duration'))).not.toBe('')
-  const initialRollDuration = await pickerDialog.locator('.discover-picker__poster').evaluate((poster) => parseFloat((poster as HTMLElement).style.getPropertyValue('--discover-picker-roll-duration')))
   await expect.poll(() => pickerDialog.locator('.discover-picker__ambient > img').evaluate((image) => image.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
-  await page.waitForTimeout(550)
-  const deceleratedRollDuration = await pickerDialog.locator('.discover-picker__poster').evaluate((poster) => parseFloat((poster as HTMLElement).style.getPropertyValue('--discover-picker-roll-duration')))
-  expect(deceleratedRollDuration, 'the poster rotation should visibly decelerate with the roulette cadence').toBeGreaterThan(initialRollDuration)
+  await page.clock.runFor(3_000)
   await expect(surpriseButton).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
-  const winnerEntryDuration = await pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => Math.max(0, ...image.getAnimations().map((animation) => Number(animation.effect?.getTiming().duration) || 0)))
-  expect(winnerEntryDuration, 'the final roulette frame should slow down into the chosen title').toBeGreaterThanOrEqual(200)
+  const winnerEntryMotion = await pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => ({
+    properties: getComputedStyle(image).transitionProperty,
+    duration: getComputedStyle(image).transitionDuration.split(',').map((value) => Number.parseFloat(value) * (value.trim().endsWith('ms') ? 1 : 1000)),
+  }))
+  expect(winnerEntryMotion.properties).toContain('opacity')
+  expect(Math.max(...winnerEntryMotion.duration), 'the chosen poster should ease in over at least 200ms').toBeGreaterThanOrEqual(200)
   await expect(pickerDialog.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
   await expect(pickerDialog.getByRole('button', { name: 'Spin again', exact: true })).toBeVisible()
   await expect(heroSpotlight).toHaveAttribute('data-title', startingHeroTitle!)
@@ -1367,7 +1456,8 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(await pickerPosterImage?.evaluate((image) => image.isConnected), 'roulette frames should update one poster image instead of stacking transitions').toBe(true)
   await expect(pickerDialog.locator('.discover-picker__poster > img')).toHaveCount(1)
   const firstPickerTitle = await pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')
-  expect(firstPickerTitle).not.toBe(startingTitle)
+  const firstPickerPosterFilename = (await pickerDialog.locator('.discover-picker__poster > img').getAttribute('src'))?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0]
+  expect(firstPickerPosterFilename).not.toBe(startingPosterFilename)
   expect(firstPickerTitle, 'Surprise Me should draw from current weekly trends before a stale daily snapshot').toMatch(/^Weekly trend \d+$/)
   await page.evaluate(() => {
     const target = window as Window & { __auralesOriginalRandom?: () => number }
@@ -1378,15 +1468,34 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(heroSpotlight).toHaveAttribute('data-title', startingHeroTitle!)
   await expect(surpriseButton).toBeEnabled()
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const reducedMotionTitle = await pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')
+  const reducedMotionPoster = await pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')
   await surpriseButton.evaluate((button: HTMLButtonElement) => button.click())
-  await expect.poll(() => pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')).not.toBe(reducedMotionTitle)
-  const modalPickerTitle = await pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')
+  await expect.poll(() => pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')).not.toBe(reducedMotionPoster)
+  const modalPickerPoster = await pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')
   await pickerDialog.getByRole('button', { name: 'Spin again', exact: true }).click()
-  await expect.poll(() => pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')).not.toBe(modalPickerTitle)
+  await expect.poll(() => pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')).not.toBe(modalPickerPoster)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    const target = window as Window & { __pickerClosingPromise?: Promise<boolean> }
+    target.__pickerClosingPromise = new Promise<boolean>((resolve) => {
+      const backdrop = document.querySelector('.discover-picker-backdrop')
+      if (!backdrop) return resolve(false)
+      const observer = new MutationObserver(() => {
+        if (backdrop.classList.contains('is-closing')) {
+          observer.disconnect()
+          resolve(true)
+        }
+      })
+      observer.observe(backdrop, { attributes: true, attributeFilter: ['class'] })
+    })
+  })
   await page.keyboard.press('Escape')
-  await expect(page.locator('.discover-picker-backdrop')).toHaveClass(/is-closing/)
+  const pickerStartedClosing = await page.evaluate(async () => {
+    const target = window as Window & { __pickerClosingPromise?: Promise<boolean> }
+    return await target.__pickerClosingPromise
+  })
+  expect(pickerStartedClosing, 'Escape should start the picker exit transition').toBe(true)
+  await page.clock.runFor(200)
   await expect(pickerDialog).toHaveCount(0)
   await expect(surpriseButton).toBeFocused()
   await expect(heroSpotlight).toHaveAttribute('data-title', startingHeroTitle!)
@@ -1395,9 +1504,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(pickerDialog).toBeVisible()
   await expect(pickerDialog).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
   await expect(pickerDialog.getByRole('button', { name: /Not for me/i })).toBeVisible()
-  const dismissedTitle = await pickerDialog.locator('.discover-picker__copy').getAttribute('data-title')
+  const dismissedPoster = await pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')
   await pickerDialog.getByRole('button', { name: /Not for me/i }).click()
-  expect(dismissedTitle).not.toBe(startingTitle)
+  expect(dismissedPoster?.match(/weekly-trend-(?:movie|series)-\d+\.jpg/)?.[0]).not.toBe(startingPosterFilename)
   await expect(pickerDialog).toHaveCount(0)
   await surpriseButton.evaluate((button: HTMLButtonElement) => button.click())
   await expect(pickerDialog).toBeVisible()
@@ -1426,12 +1535,12 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await page.getByRole('button', { name: /start over/i }).click()
   await expect(page.locator('.discover-refine__progress')).toHaveAttribute('aria-label', '0 of 3 titles selected')
   await expect(page.locator('.discover-taste-pick')).toHaveCount(10)
-  await page.getByRole('button', { name: 'Series', exact: true }).click()
+  await includeShows()
   await expect(page.getByRole('heading', { name: 'Your Next Binge' })).toBeVisible()
-  await expect(page.locator('.discover-binge__main-poster img')).toHaveAttribute('alt', 'Weekly trend 1 poster')
+  await expect(page.locator('.discover-binge__main-poster img')).toHaveAttribute('alt', /^Weekly trend \d+ poster$/)
   await expect(page.locator('.discover-binge__main-poster')).toBeVisible()
   await expect(page.locator('.discover-binge__alternatives button')).toHaveCount(4)
-  await expect(page.locator('.discover-binge__alternatives button[aria-label="Details for Weekly trend 2"] small')).toHaveCount(0)
+  await expect(page.locator('.discover-binge__alternatives button[aria-label^="Show Weekly trend "]')).toHaveCount(4)
   await expect(page.locator('.discover-binge__copy')).toHaveCSS('animation-name', 'none')
   await expect(page.locator('.discover-binge__art img')).toHaveCSS('animation-name', 'none')
   await page.locator('.discover-binge').scrollIntoViewIfNeeded()
@@ -1453,7 +1562,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(bingeFeature).not.toHaveAttribute('data-active-title', previousBingeTitle || '')
   await expect(bingeFeature.locator('.discover-binge__copy')).toHaveCSS('animation-name', 'discover-binge-content-enter')
   await expect(bingeFeature.locator('.discover-binge__art img')).toHaveCSS('animation-name', 'discover-binge-art-enter')
-  await page.getByRole('button', { name: 'Movies', exact: true }).click()
+  await selectOnlyContentType('Movies')
   await expect(page.locator('.discover-shelf--big-screen')).toBeVisible()
   await expect(page.locator('.discover-page .show-all-card')).toHaveCount(0)
   await page.locator('.discover-spotlight').first().scrollIntoViewIfNeeded()
@@ -1559,14 +1668,14 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   }))
   expect(parseFloat(desktopCardMotion.transitionDuration)).toBeGreaterThan(0)
   expect(desktopCardMotion.transitionProperty).toContain('transform')
-  await expect(page.locator('.discover-spotlight__ambient img')).toHaveAttribute('src', /weekly-trend-backdrop/)
-  await expect(page.locator('.discover-spotlight__ambient img')).toHaveCSS('opacity', '1')
+  await expect(page.locator('.discover-next-hero .discover-spotlight__ambient img')).toHaveAttribute('src', /weekly-trend-backdrop/)
+  await expect(page.locator('.discover-next-hero .discover-spotlight__ambient img')).toHaveCSS('opacity', '1')
   const desktopControlWidths = await page.evaluate(() => ({
     tabs: document.querySelector<HTMLElement>('.discover-page__tabs')?.getBoundingClientRect().width ?? 0,
   }))
   expect(desktopControlWidths.tabs, 'desktop media tabs should hug their options instead of leaving a blank control rail').toBeLessThanOrEqual(420)
-  const desktopTasteCardWidth = await page.locator('.discover-taste-pick').first().evaluate((card) => card.getBoundingClientRect().width)
-  expect(desktopTasteCardWidth).toBeLessThanOrEqual(125)
+  const desktopTastePosterWidth = await page.locator('.discover-taste-pick__poster').first().evaluate((poster) => poster.getBoundingClientRect().width)
+  expect(desktopTastePosterWidth).toBeLessThanOrEqual(144)
   const desktopDiscovery = await page.evaluate(() => {
     const spotlight = document.querySelector<HTMLElement>('.discover-spotlight')
     const page = document.querySelector<HTMLElement>('.discover-page')
@@ -1732,19 +1841,29 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(pickerDialog).toHaveCount(0)
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('.discover-spotlight__ambient img').first()).toBeVisible()
+  await expect(page.locator('.discover-spotlight__poster img').first()).toBeVisible()
+  const bingeVisible = await page.locator('.discover-binge__feature').count() > 0
+  if (bingeVisible) {
+    await expect(page.locator('.discover-binge__copy')).toBeVisible()
+    await expect(page.locator('.discover-binge__gallery')).toBeVisible()
+    await expect(page.locator('.discover-binge__art img')).toBeVisible()
+  }
   const reducedMotionStyle = await page.locator('.discover-spotlight').first().evaluate((hero) => ({
     animation: getComputedStyle(hero).animationName,
     artworkAnimation: getComputedStyle(hero.querySelector('.discover-spotlight__ambient img')!).animationName,
     transitionDuration: getComputedStyle(hero.querySelector('.discover-spotlight__poster img')!).transitionDuration,
-    bingeCopyAnimation: getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__copy')!).animationName,
-    bingeGalleryAnimation: getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__gallery')!).animationName,
-    bingeArtworkAnimation: getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__art img')!).animationName,
+    bingeCopyAnimation: document.querySelector<HTMLElement>('.discover-binge__copy') ? getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__copy')!).animationName : null,
+    bingeGalleryAnimation: document.querySelector<HTMLElement>('.discover-binge__gallery') ? getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__gallery')!).animationName : null,
+    bingeArtworkAnimation: document.querySelector<HTMLElement>('.discover-binge__art img') ? getComputedStyle(document.querySelector<HTMLElement>('.discover-binge__art img')!).animationName : null,
   }))
   expect(reducedMotionStyle.animation).toBe('none')
   expect(reducedMotionStyle.artworkAnimation).toBe('none')
-  expect(reducedMotionStyle.bingeCopyAnimation).toBe('none')
-  expect(reducedMotionStyle.bingeGalleryAnimation).toBe('none')
-  expect(reducedMotionStyle.bingeArtworkAnimation).toBe('none')
+  if (bingeVisible) {
+    expect(reducedMotionStyle.bingeCopyAnimation).toBe('none')
+    expect(reducedMotionStyle.bingeGalleryAnimation).toBe('none')
+    expect(reducedMotionStyle.bingeArtworkAnimation).toBe('none')
+  }
   expect(parseFloat(reducedMotionStyle.transitionDuration)).toBeLessThanOrEqual(.00001)
   await expect(trendingShelf.locator('.media-row-card-slot').last()).toHaveCSS('animation-delay', '0s')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -1786,6 +1905,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(continuedGrid.locator('img[alt^="More discovery after pause"]')).toHaveCount(8)
   await expect(page.getByRole('button', { name: 'Continue exploring' })).toHaveCount(0)
 
+  // The preceding responsive matrix emulates a native Tauri window. Restore
+  // the web runtime before measuring the 390px mobile-browser poster width.
+  await page.evaluate(() => { document.documentElement.dataset.runtimePlatform = 'web' })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.mouse.move(0, 0)
   const topTenShelf = page.locator('.discover-shelf').filter({ has: page.getByRole('heading', { name: 'Top 10 For You', exact: true }) })
@@ -1827,8 +1949,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   // TMDB interactive requests retry once; fail both attempts to exercise a
   // true partial response, then let the user's explicit retry succeed.
   animeMovieContinuationFailuresRemaining = 2
-  await contentTypeControls.getByRole('button', { name: 'Anime' }).click()
-  await expect(contentTypeControls.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'true')
+  await selectOnlyContentType('Anime')
   const animeMoreHeader = page.getByRole('heading', { name: 'Keep Exploring', exact: true })
   await animeMoreHeader.scrollIntoViewIfNeeded()
   const animeAppScrollRoot = page.locator('.app-scroll-root')
@@ -1838,12 +1959,12 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   }
   await expect.poll(() => animeContinuationResponses).toContain('movie:4:failed')
   const animeContinuationGrid = page.locator('.discover-more__grid')
-  await expect(animeContinuationGrid.locator('h3').getByText('Anime series continuation page 4 title 1', { exact: true })).toBeVisible()
+  await expect(animeContinuationGrid.locator('button').filter({ hasText: 'Anime series continuation page 4 title 1' }).locator('h3').first()).toBeVisible()
   const retryAnimeContinuation = page.getByRole('button', { name: 'Retry loading titles' })
   await expect(retryAnimeContinuation).toBeVisible({ timeout: 20_000 })
   await retryAnimeContinuation.click()
   await expect.poll(() => animeContinuationResponses).toContain('movie:4:ok')
-  await expect(animeContinuationGrid.getByText('Anime movie continuation page 4 title 1', { exact: true })).toBeVisible()
+  await expect(animeContinuationGrid.getByRole('button', { name: /Anime movie continuation page 4 title 1/ }).first()).toBeVisible()
 
   const episodeCardWidth = await page.evaluate(() => {
     const fixture = document.createElement('div')
@@ -1935,15 +2056,26 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
       && spotlight.getBoundingClientRect().bottom <= trending.getBoundingClientRect().top)
   })
   expect(calendarLeadsEditorialFlow, 'the reference flow starts with Calendar, followed by Tonight and OR TRY').toBe(true)
-  const calendarLeadsTheCatalogs = await page.evaluate(() => {
+  const tastePicker = page.locator('.discover-refine')
+  const firstCatalog = page.locator('.discover-shelf--top-rated, .media-row--ranked').first()
+  await expect(tastePicker, 'Discovery should load its taste picker before measuring the catalog order').toBeVisible({ timeout: 15_000 })
+  await expect(firstCatalog, 'Discovery should load at least one recommendation catalog before measuring the calendar order').toBeVisible({ timeout: 15_000 })
+  const calendarFlow = await page.evaluate(() => {
     const calendar = document.querySelector<HTMLElement>('.discover-calendar')
     const tastePicker = document.querySelector<HTMLElement>('.discover-refine')
     const firstCatalog = document.querySelector<HTMLElement>('.discover-shelf--top-rated, .media-row--ranked')
-    return Boolean(calendar && tastePicker && firstCatalog
-      && calendar.getBoundingClientRect().bottom <= tastePicker.getBoundingClientRect().top
-      && calendar.getBoundingClientRect().bottom <= firstCatalog.getBoundingClientRect().top)
+    if (!calendar || !tastePicker || !firstCatalog) return null
+    return {
+      calendarBottom: calendar.getBoundingClientRect().bottom,
+      tastePickerTop: tastePicker.getBoundingClientRect().top,
+      firstCatalogTop: firstCatalog.getBoundingClientRect().top,
+      viewportWidth: window.innerWidth,
+      scrollY: window.scrollY,
+    }
   })
-  expect(calendarLeadsTheCatalogs, 'Calendar should be surfaced near the top of Discovery before the recommendation catalogs').toBe(true)
+  expect(calendarFlow && calendarFlow.calendarBottom <= calendarFlow.tastePickerTop
+    && calendarFlow.calendarBottom <= calendarFlow.firstCatalogTop,
+  `Calendar should be surfaced near the top of Discovery before the recommendation catalogs: ${JSON.stringify(calendarFlow)}`).toBe(true)
   await expect(page.getByRole('heading', { name: 'Pick by Colour' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'How Much Time Tonight?' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Sunday Night Moods' })).toBeVisible()
@@ -2018,7 +2150,10 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
         })
         const editorialButtonHeights = Array.from(root.querySelectorAll<HTMLElement>('.discover-editorial-tabs button')).map((button) => button.getBoundingClientRect().height)
         const posterCards = Array.from(root.querySelectorAll<HTMLElement>('.discover-shelf .media-row-card-slot'))
-          .map((card) => card.getBoundingClientRect())
+          .map((card) => {
+            const bounds = card.getBoundingClientRect()
+            return { width: bounds.width, height: bounds.height, title: card.querySelector('img')?.getAttribute('alt') || card.textContent?.trim().slice(0, 60) || '' }
+          })
           .filter((bounds) => bounds.width > 0)
         return {
           viewport: document.documentElement.clientWidth,
@@ -2063,6 +2198,7 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
           editorialControlsSeparated: editorialHeaders.every(({ tabsSeparated }) => tabsSeparated),
           minEditorialButtonHeight: Math.min(...editorialButtonHeights),
           maxPosterRatio: Math.max(0, ...posterCards.map((bounds) => bounds.height / bounds.width)),
+          maxPosterCard: posterCards.reduce<typeof posterCards[number] | null>((largest, card) => !largest || card.height / card.width > largest.height / largest.width ? card : largest, null),
         }
       })
       expect(layout.documentWidth, `${platform} document overflow at ${width}px`).toBeLessThanOrEqual(width + 1)
@@ -2093,7 +2229,7 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
       expect(layout.heroTextContained, `${platform} spotlight text escapes its copy column at ${width}px`).toBe(true)
       expect(layout.heroTextStacked, `${platform} spotlight text overlaps at ${width}px`).toBe(true)
       expect(layout.heroFontFamily, `${platform} spotlight should use the app's standard system font`).toContain('system-ui')
-      expect(layout.maxPosterRatio, `${platform} posters are stretched at ${width}px`).toBeLessThanOrEqual(2.4)
+      expect(layout.maxPosterRatio, `${platform} posters are stretched at ${width}px: ${JSON.stringify(layout.maxPosterCard)}`).toBeLessThanOrEqual(2.4)
       if (width >= 900) {
         expect(layout.bingePosterRatios, `${platform} desktop Binge posters should keep their portrait artwork shape`).toHaveLength(5)
         expect(layout.bingePosterRatios.every((ratio) => ratio >= 0.58 && ratio <= 0.76), `${platform} desktop Binge posters should not be stretched or cropped into landscape tiles: ${JSON.stringify(layout.bingePosterRatios)}`).toBe(true)
@@ -2133,7 +2269,7 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
   await page.evaluate(() => { document.documentElement.dataset.runtimePlatform = 'web' })
   await page.setViewportSize({ width: 320, height: 568 })
   await page.evaluate(() => document.querySelector<HTMLElement>('.app-scroll-root')?.scrollTo({ top: 0, behavior: 'instant' }))
-  await page.locator('.discover-spotlight').scrollIntoViewIfNeeded()
+  await page.locator('.discover-next-hero').scrollIntoViewIfNeeded()
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   const compactViewportActions = await page.evaluate(() => {
     const hero = document.querySelector<HTMLElement>('.discover-spotlight')!

@@ -721,6 +721,24 @@ function ImageCacheSection({ onClearBackdropCache }: { onClearBackdropCache: () 
   )
 }
 
+const POSTER_PREVIEW_EXAMPLES: Array<{ title: string; type: 'movie' | 'series'; tmdbId: number; genre: string; rating: number; poster: string; backdrop: string }> = [
+  {
+    title: 'The Dark Knight', type: 'movie', tmdbId: 155, genre: 'Action', rating: 9.0,
+    poster: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911BTUgMe1F608y.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w780/hkBaDkMWbLaf8B1lsWsKX7Ew3Xq.jpg',
+  },
+  {
+    title: 'Stranger Things', type: 'series', tmdbId: 66732, genre: 'Sci-Fi', rating: 8.7,
+    poster: 'https://image.tmdb.org/t/p/w342/49WJfeN0moxb9IPfGn8AIqMGskD.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w780/56v2KjBlYj3Hy0bHkdKI8FWL4fZ.jpg',
+  },
+  {
+    title: 'The Last of Us', type: 'series', tmdbId: 100088, genre: 'Drama', rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w342/uKvVjHNqB5VmOrdxqAt2F7J78ED.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w780/uDgy6hyPd82kOHh6I95FLtLnj6p.jpg',
+  },
+]
+
 function ArtworkSettingsSection() {
   const posterOverlay = useAppStore((s) => s.posterOverlay)
   const setPosterOverlay = useAppStore((s) => s.setPosterOverlay)
@@ -732,35 +750,19 @@ function ArtworkSettingsSection() {
       : progressPlacement === 'along-bottom'
         ? 'A thin bar along the bottom edge.'
         : 'Hide the progress indicator from posters.'
-  const previewExamples: Array<{ title: string; type: 'movie' | 'series'; tmdbId: number; genre: string; rating: number; poster: string; backdrop: string }> = [
-    {
-      title: 'The Dark Knight', type: 'movie', tmdbId: 155, genre: 'Action', rating: 9.0,
-      poster: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911BTUgMe1F608y.jpg',
-      backdrop: 'https://image.tmdb.org/t/p/w780/hkBaDkMWbLaf8B1lsWsKX7Ew3Xq.jpg',
-    },
-    {
-      title: 'Stranger Things', type: 'series', tmdbId: 66732, genre: 'Sci-Fi', rating: 8.7,
-      poster: 'https://image.tmdb.org/t/p/w342/49WJfeN0moxb9IPfGn8AIqMGskD.jpg',
-      backdrop: 'https://image.tmdb.org/t/p/w780/56v2KjBlYj3Hy0bHkdKI8FWL4fZ.jpg',
-    },
-    {
-      title: 'The Last of Us', type: 'series', tmdbId: 100088, genre: 'Drama', rating: 8.6,
-      poster: 'https://image.tmdb.org/t/p/w342/uKvVjHNqB5VmOrdxqAt2F7J78ED.jpg',
-      backdrop: 'https://image.tmdb.org/t/p/w780/uDgy6hyPd82kOHh6I95FLtLnj6p.jpg',
-    },
-  ]
   // Keep recognizable art on screen immediately. Empty image-free fallbacks
   // looked like missing Home posters while the metadata request was pending.
-  const [auralesPreviews, setAuralesPreviews] = useState<Array<{ title: string; poster?: string; cleanPoster?: string; backdrop?: string; logo?: string; genre?: string; rating?: number }>>(previewExamples)
-  const [previewArtworkLoaded, setPreviewArtworkLoaded] = useState<Record<number, string>>({})
+  const [auralesPreviews, setAuralesPreviews] = useState<Array<{ title: string; poster?: string; cleanPoster?: string; backdrop?: string; logo?: string; genre?: string; rating?: number }>>(POSTER_PREVIEW_EXAMPLES)
   const [previewArtworkFailed, setPreviewArtworkFailed] = useState<Record<number, string>>({})
-  const [previewColors, setPreviewColors] = useState<Record<number, AmbientColor>>({})
-  const [previewLogoLoaded, setPreviewLogoLoaded] = useState<Record<number, string>>({})
+  // Key the sampled tint by the selected image URL, not card index. Otherwise
+  // a late result for the previous Poster/Backdrop choice can recolor the new
+  // artwork after the user switches the preview setting.
+  const [previewColors, setPreviewColors] = useState<Record<string, AmbientColor>>({})
   const [previewLogoFailed, setPreviewLogoFailed] = useState<Record<number, string>>({})
 
   useEffect(() => {
     let cancelled = false
-    Promise.allSettled(previewExamples.map(async (example) => {
+    Promise.allSettled(POSTER_PREVIEW_EXAMPLES.map(async (example) => {
       const metadata = await getTmdbCardMetadata(example.type, example.tmdbId)
         .catch(() => ({} as Awaited<ReturnType<typeof getTmdbCardMetadata>>))
       const cleanPoster = await getTmdbCleanPoster(example.type, example.tmdbId, metadata.poster || example.poster)
@@ -798,7 +800,7 @@ function ArtworkSettingsSection() {
               const previewLogo = failedPreviewLogo === previewLogoCandidate
                 ? preview.logo && preview.logo !== previewLogoCandidate ? preview.logo : undefined
                 : failedPreviewLogo === preview.logo ? undefined : previewLogoCandidate
-              const previewFade = getPosterFadeAppearance(posterOverlay.fade, posterOverlay.colorMode, previewColors[index])
+              const previewFade = getPosterFadeAppearance(posterOverlay.fade, posterOverlay.colorMode, previewArtwork ? previewColors[previewArtwork] : undefined)
               const previewHasWatched = posterOverlay.enabled && posterOverlay.showWatched && index === 2
                 && (posterOverlay.style !== 'line' || posterOverlay.showAsCheckmark)
               const previewWatchedCheckmark = posterOverlay.showAsCheckmark
@@ -826,13 +828,6 @@ function ArtworkSettingsSection() {
               const previewHasBottomProgress = posterOverlay.enabled && posterOverlay.showProgress && posterOverlay.progressPlacement === 'along-bottom'
                 && (index === 0 || index === 1 && posterOverlay.splitEpisodeProgress && posterOverlay.showEpisodes)
               const previewHasUnderDetailsProgress = posterOverlay.enabled && posterOverlay.showProgress && posterOverlay.progressPlacement === 'under-details' && index < 2
-              // Never present the initials fallback as a finished poster. The
-              // example stays covered until its selected artwork and separate
-              // logo have actually loaded. The neutral fade remains valid
-              // while its decorative artwork tint is being sampled.
-              const previewReady = Boolean(previewArtwork)
-                && previewArtworkLoaded[index] === previewArtwork
-                && (!previewLogo || previewLogoLoaded[index] === previewLogo)
               const previewFooter = previewHasFooter ? <PosterFooterCaption
                 alignment={posterOverlay.contentAlignment}
                 className="relative text-[11px] font-semibold sm:text-[13px]"
@@ -855,7 +850,7 @@ function ArtworkSettingsSection() {
               return <figure key={`${preview.title}-${index}`} className="w-[8.75rem] min-w-0 flex-none snap-start text-center sm:w-[clamp(9rem,43vw,14rem)]">
               <div className="poster-artwork-viewport relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/15 bg-black shadow-[0_14px_34px_rgba(0,0,0,0.38)]">
                 {previewArtwork
-                  ? <img src={previewArtwork} alt={`${preview.title} ${posterOverlay.artwork}`} className="absolute inset-0 h-full w-full object-cover" loading="eager" onLoad={(event) => { setPreviewArtworkLoaded((current) => ({ ...current, [index]: previewArtwork })); const source = event.currentTarget.currentSrc || previewArtwork; void loadAmbientColor(source, undefined, 'poster-bottom').then((color) => { if (color) setPreviewColors((current) => ({ ...current, [index]: color })) }).catch(() => undefined) }} onError={() => setPreviewArtworkFailed((current) => ({ ...current, [index]: previewArtwork }))} />
+                  ? <img src={previewArtwork} alt={`${preview.title} ${posterOverlay.artwork}`} className="absolute inset-0 h-full w-full object-cover" loading="lazy" decoding="async" onLoad={(event) => { const source = event.currentTarget.currentSrc || previewArtwork; void loadAmbientColor(source, undefined, 'poster-bottom').then((color) => { if (color) setPreviewColors((current) => ({ ...current, [source]: color })) }).catch(() => undefined) }} onError={() => setPreviewArtworkFailed((current) => ({ ...current, [index]: previewArtwork }))} />
                   : <div aria-hidden="true" className="absolute inset-0 bg-black" />}
                 {(posterOverlay.enabled || previewLogo) && <div className={`poster-artwork-fade absolute inset-x-0 bottom-0 ${previewFade.heightClass} ${previewFade.colorClass}`} style={{ background: previewFade.background }} />}
                 {posterOverlay.enabled && (posterOverlay.showTimeLeft && index === 0 || posterOverlay.showEpisodes && index === 1 || posterOverlay.showEpisodesWatched && index === 1 || posterOverlay.showNextEpisode && index === 1) && <div className={`absolute inset-x-2 top-2 z-20 flex flex-wrap gap-1 ${posterOverlay.contentAlignment === 'left' ? 'justify-start' : posterOverlay.contentAlignment === 'right' ? 'justify-end' : 'justify-center'}`}>
@@ -868,13 +863,12 @@ function ArtworkSettingsSection() {
                 <PosterBottomStack
                   className={`poster-bottom-stack--${posterOverlay.contentAlignment}`}
                   logo={previewLogo
-                    ? <img src={previewLogo} alt="" aria-hidden="true" className="max-h-10 max-w-[72%] object-contain drop-shadow-lg sm:max-h-16" loading="eager" onLoad={() => setPreviewLogoLoaded((current) => ({ ...current, [index]: previewLogo }))} onError={() => setPreviewLogoFailed((current) => ({ ...current, [index]: previewLogo }))} />
+                    ? <img src={previewLogo} alt="" aria-hidden="true" className="max-h-10 max-w-[72%] object-contain drop-shadow-lg sm:max-h-16" loading="lazy" decoding="async" onError={() => setPreviewLogoFailed((current) => ({ ...current, [index]: previewLogo }))} />
                     : <span className="max-w-[88%] text-center text-[10px] font-extrabold uppercase leading-tight tracking-[.12em] text-white drop-shadow-[0_2px_8px_rgba(0,0,0,.95)] sm:text-sm">{preview.title}</span>}
                   footer={previewFooter}
                   underDetailsProgress={previewUnderDetailsProgress}
                   bottomProgress={previewBottomProgress}
                 />
-                {!previewReady && <div aria-hidden="true" className="absolute inset-0 z-50 bg-black" />}
               </div>
               {posterOverlay.showRatingBelow && preview.rating != null && <p className={`${POSTER_RATING_CAPTION_CLASS} pl-1`}><svg className={POSTER_RATING_CAPTION_STAR_CLASS} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>{new Intl.NumberFormat(navigator.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(preview.rating)}</p>}
               <figcaption className="mt-2 min-h-8 break-words line-clamp-2 text-xs font-medium leading-4 text-white/75" title={preview.title}>{preview.title}</figcaption>

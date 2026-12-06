@@ -9,6 +9,7 @@ import { v4 as uuid } from 'uuid'
 import { cacheClearCategory } from '../services/cache/sqliteCache'
 import { CACHE_CATEGORIES } from '../services/cache/constants'
 import { loadInterfaceTheme, persistInterfaceTheme, type InterfaceTheme } from '../services/interfaceTheme'
+import { getPosterRatingVisibility } from '../services/posterLayout'
 import { getActiveProfileId, getProfileSetting, profileStorageKey, PROFILE_CHANGED_EVENT, setProfileSetting } from '../services/profiles'
 import { enqueueSyncRecord, enqueueSyncRecords } from '../services/sync/syncQueue'
 
@@ -1032,7 +1033,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   posterOverlay: (() => {
     const saved = readStoredObject('aurales_poster_overlay')
     const legacyWatchStatus = localStorage.getItem('aurales_show_poster_watch_status')
-    const previousPosterStyle = 'background' in saved || 'colorMode' in saved
     const needsOdinPosterMigration = !('showRatingBelow' in saved)
     const settings: AppState['posterOverlay'] = {
       enabled: saved.enabled !== false, showProgress: saved.showProgress !== false,
@@ -1040,7 +1040,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       // false value suppressed this switch even when the Poster setting was on.
       showWatched: saved.showWatched !== false && legacyWatchStatus !== 'false',
       showAsCheckmark: saved.showAsCheckmark !== false, showFavorite: saved.showFavorite === true,
-      showRating: previousPosterStyle || saved.showRating !== false, showGenre: saved.showGenre === true, showTimeLeft: saved.showTimeLeft === true, showEpisodes: needsOdinPosterMigration || saved.showEpisodes !== false, showEpisodesWatched: saved.showEpisodesWatched === true,
+      // Respect the current explicit choice. Legacy objects without a value
+      // still default to visible; old style keys must not override a saved off.
+      showRating: getPosterRatingVisibility(saved), showGenre: saved.showGenre === true, showTimeLeft: saved.showTimeLeft === true, showEpisodes: needsOdinPosterMigration || saved.showEpisodes !== false, showEpisodesWatched: saved.showEpisodesWatched === true,
       showNextEpisode: saved.showNextEpisode === true, showCertification: saved.showCertification === true, splitEpisodeProgress: saved.splitEpisodeProgress !== false,
       showRatingBelow: saved.showRatingBelow === true,
       artwork: saved.artwork === 'backdrop' ? 'backdrop' : 'poster',

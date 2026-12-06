@@ -266,6 +266,14 @@ tampered-signature rejection, set `AURALES_MEDIA_SMOKE_URL` to an HTTPS media
 URL whose hostname is in `AURALES_MEDIA_ALLOWED_HOSTS` before running the
 command. The smoke check fetches only the first 16 bytes.
 
+For a real mobile-compatible MP4 conversion and signed browser-style playback
+Range/CORS check, set `AURALES_MEDIA_SMOKE_CONVERSION_URL` to a short HTTPS
+video URL on an allowlisted hostname. This starts a 720p/30 H.264/AAC mobile
+profile conversion and waits up to ten minutes; it is opt-in because it uses
+worker CPU and bandwidth. The output is checked through its signed MP4 URL,
+including `video/mp4`, byte ranges, and the configured app origin. Do not use a
+private or expiring URL unless its access headers are configured for the worker.
+
 When `ffmpeg` and `ffprobe` are available on `PATH`, the suite also runs the
 real local-file remux, audio-only AAC, and H.264/AAC conversion pipeline and
 checks the resulting stream codecs. The production service still enables

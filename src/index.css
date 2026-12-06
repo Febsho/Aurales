@@ -4838,8 +4838,14 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
     padding-bottom: .75rem;
   }
 
+  /* Use the same width for the loading, ordinary and ranked cards so the
+     rail does not change spacing when its posters are mounted. */
+  [data-home-shelves] {
+    --home-phone-poster-width: clamp(6.5rem, 29vw, 7.75rem);
+  }
+
   [data-home-shelves] .home-row-skeleton[data-layout="poster"] [data-home-skeleton-card] {
-    width: clamp(8rem, 38vw, 10rem);
+    width: var(--home-phone-poster-width);
   }
 
   [data-home-shelves] .home-row-skeleton[data-layout="poster"] [data-home-skeleton-art] {
@@ -4871,7 +4877,8 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   }
 
   [data-home-shelves] .media-row--poster .cinematic-row-track > .media-row-card-slot {
-    width: clamp(8rem, 38vw, 10rem);
+    width: var(--home-phone-poster-width);
+    flex: 0 0 var(--home-phone-poster-width);
   }
 
   [data-home-shelves] .media-row--poster .cinematic-row-track > .media-row-card-slot > button,
@@ -4888,13 +4895,13 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
      cinematic sizing path. Cap both sizing variables on phones so the rank
      gutter and poster shrink together instead of leaving 200px artwork after
      ordinary poster shelves have already become compact. */
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-row-card-slot > button {
+  [data-home-shelves] .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(10.5rem, 42vw, 11.25rem) !important;
     --ranked-card-height: clamp(10.5rem, 42vw, 11.25rem) !important;
-    width: clamp(8rem, 38vw, 10rem) !important;
+    width: var(--home-phone-poster-width) !important;
   }
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-rank { display: none; }
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked [data-hero-viewport] {
+  [data-home-shelves] .media-row--ranked .media-rank { display: none; }
+  [data-home-shelves] .media-row--ranked [data-hero-viewport] {
     width: 100% !important; height: auto !important; margin-left: 0 !important; aspect-ratio: 2 / 3;
   }
 
@@ -7020,6 +7027,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
 
 @media (max-width: 700px) {
   html[data-runtime-platform="web"] .discover-page .media-row-card-slot > button { transform: none !important; }
+  .discover-page { --discover-phone-poster-width: clamp(6.5rem, 29vw, 7.75rem); }
   .discover-page .media-row > div:first-child button[aria-label^="Scroll "] { width: 44px; height: 44px; flex: 0 0 44px; }
   .discover-page { --discover-gutter: .9rem; padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   .discover-refine, .discover-genres, .discover-binge { width: calc(100% - 2 * var(--discover-gutter)); margin-inline: var(--discover-gutter); }
@@ -7044,7 +7052,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   .discover-page__modes { gap: .3rem; margin-bottom: 0 !important; }
   .discover-surprise-trigger { min-height: 44px; gap: .25rem; padding-inline: .45rem; font-size: .7rem; }
   .discover-preferences-trigger { width: 44px; min-width: 44px; height: 44px; }
-  .discover-spotlight { min-height: clamp(17.5rem, 33svh, 18rem); margin-bottom: .85rem; padding: .8rem; grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 27vw, 7.25rem); grid-template-rows: minmax(0, 1fr); align-content: stretch; align-items: stretch; column-gap: .75rem; row-gap: 0; border-radius: 1.1rem; background: #27272b; box-shadow: 0 14px 35px rgba(0,0,0,.18); }
+  .discover-spotlight { min-height: clamp(17.5rem, 33svh, 18rem); margin-bottom: .85rem; padding: .8rem; grid-template-columns: minmax(0, 1fr) clamp(5.25rem, 25vw, 6.25rem); grid-template-rows: minmax(0, 1fr); align-content: stretch; align-items: stretch; column-gap: .75rem; row-gap: 0; border-radius: 1.1rem; background: #27272b; box-shadow: 0 14px 35px rgba(0,0,0,.18); }
   .discover-spotlight__ambient::after { background: linear-gradient(90deg, rgba(12,12,15,.72), rgba(12,12,15,.5)), linear-gradient(0deg, rgba(12,12,15,.76), rgba(12,12,15,.34)); }
   .discover-spotlight__copy { z-index: 2; grid-column: 1; grid-row: 1; display: flex; min-width: 0; align-self: stretch; flex-direction: column; justify-content: center; gap: .45rem; padding: 0; }
   .discover-spotlight__top { margin: 0; }
@@ -7077,10 +7085,12 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   .discover-page .media-row .cinematic-row-track { gap: .55rem !important; }
   /* Match the reference's three-across mobile poster rhythm while keeping
      horizontal rails easy to browse with touch. */
-  .discover-page .media-row--poster .cinematic-row-track > .media-row-card-slot { width: clamp(8rem, 38vw, 10rem); }
-  .discover-page .media-row--poster:not(.cinematic-media-row) .media-row-card-slot { width: clamp(8rem, 38vw, 10rem); }
-  .discover-page .media-row--ranked .cinematic-row-track > .media-row-card-slot { width: clamp(8rem, 38vw, 10rem) !important; }
-  html[data-runtime-platform="web"] .discover-page .media-row--ranked .media-row-card-slot > button {
+  .discover-page .media-row--poster .cinematic-row-track > .media-row-card-slot { width: var(--discover-phone-poster-width); }
+  .discover-page .media-row--poster:not(.cinematic-media-row) .media-row-card-slot { width: var(--discover-phone-poster-width); }
+  .discover-page .media-row--ranked .media-row-card-slot { width: var(--discover-phone-poster-width) !important; }
+  .discover-page .media-row--ranked .media-row-card-slot > button { width: 100% !important; }
+  .discover-page .media-row--ranked [data-hero-viewport] { width: 100% !important; }
+  .discover-page .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(12rem, 57vw, 15rem) !important;
     --ranked-card-height: clamp(12rem, 57vw, 15rem) !important;
   }
@@ -7136,7 +7146,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
 @media (min-width: 701px) {
   .discover-refine { width: calc(100% - 2 * var(--discover-gutter, 1.5rem)); max-width: 74rem; }
   .discover-taste-picks { gap: .8rem 1rem; }
-  .discover-taste-pick__poster { width: 100%; max-width: none; }
+  .discover-taste-pick__poster { width: min(100%, 9rem); max-width: 9rem; }
 }
 
 @media (min-width: 900px) {

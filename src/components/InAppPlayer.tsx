@@ -285,6 +285,7 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
   const workerPlaybackDescriptionRef = useRef<string | null>(null)
   const conversionOptionsCheckedRef = useRef(false)
   const conversionOutputFormatRef = useRef<MediaConversionOutputFormat | null>(null)
+  const conversionAlternateFormatRef = useRef<MediaConversionOutputFormat | null>(null)
   const workerConversionTimeoutMsRef = useRef(2 * 60 * 60 * 1000)
   const requestWorkerConversionRef = useRef<((video: HTMLVideoElement, canPlayHls?: boolean, preferredMode?: Exclude<MediaConversionMode, 'auto'>) => boolean) | null>(null)
   const retryWorkerConversionRef = useRef<((video: HTMLVideoElement) => boolean) | null>(null)
@@ -529,6 +530,7 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
     conversionSequenceRunRef.current = null
     conversionOptionsCheckedRef.current = false
     conversionOutputFormatRef.current = null
+    conversionAlternateFormatRef.current = null
     workerConversionTimeoutMsRef.current = 2 * 60 * 60 * 1000
     userSelectedAudioRef.current = false
     userSelectedSubtitleRef.current = false
@@ -1014,6 +1016,7 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
     conversionModesTriedRef.current = []
     conversionOptionsCheckedRef.current = false
     conversionOutputFormatRef.current = null
+    conversionAlternateFormatRef.current = null
     conversionControllerRef.current?.abort()
     conversionControllerRef.current = null
     try {
@@ -1953,7 +1956,7 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
           ? 'Preparing a 480p/30 Baseline H.264 copy for maximum mobile compatibility…'
         : 'Encoding video to H.264 and audio to AAC. This can take several minutes…')
     try {
-      const outputFormat = conversionOutputFormatRef.current || getMediaConversionOutputFormat()
+      let outputFormat = conversionOutputFormatRef.current || getMediaConversionOutputFormat()
       const mobileCompatibility = getMediaConversionOutputFormat() === 'mp4'
       const { preferredAudio = ['en', 'ja'], animeAudioMode } = useAppStore.getState()
       const preferredAudioLanguages = mobileCompatibility
@@ -1966,6 +1969,18 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
           jobId = await startMediaConversion(url, mode, controller.signal, playbackRequestHeaders, outputFormat, mobileCompatibility, preferredAudioLanguages, audioTrackIndex)
           break
         } catch (error) {
+          if (controller.signal.aborted) throw error
+          const alternateFormat = conversionAlternateFormatRef.current
+          if (alternateFormat && error instanceof MediaWorkerHttpError && error.status === 503
+            && error.errorCode === `${outputFormat}_output_unavailable`) {
+            // The worker advertised both formats, but the selected muxer is no
+            // longer available. Retry once with the other playable container.
+            outputFormat = alternateFormat
+            conversionOutputFormatRef.current = alternateFormat
+            conversionAlternateFormatRef.current = null
+            setConversionMessage(`Trying a browser-compatible ${outputFormat.toUpperCase()} copy…`)
+            continue
+          }
           if (!(error instanceof MediaWorkerHttpError && error.status === 429 && error.errorCode === 'conversion_worker_busy') || startRetries >= 2) {
             throw error
           }
@@ -2351,6 +2366,13 @@ export default function InAppPlayer({ url, playbackRequestHeaders = NO_PLAYBACK_
           workerConversionTimeoutMsRef.current = Math.min(timeoutSeconds, 24 * 60 * 60) * 1000
         }
         conversionOutputFormatRef.current = getSupportedMediaConversionOutputFormat(capabilities, undefined, supportsHlsOutput)
+        const selectedFormat = conversionOutputFormatRef.current
+        conversionAlternateFormatRef.current = selectedFormat
+          ? getSupportedMediaConversionOutputFormat({
+            ...capabilities,
+            ...(selectedFormat === 'mp4' ? { mediaMp4: false } : { mediaHls: false }),
+          }, undefined, supportsHlsOutput)
+          : null
         const modes: MediaConversionMode[] = []
         if (conversionOutputFormatRef.current && capabilities.mediaRemux) modes.push('auto')
         if (conversionOutputFormatRef.current && capabilities.audioTranscode) modes.push('audioAac')

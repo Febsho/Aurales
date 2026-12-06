@@ -489,6 +489,16 @@ describe('discovery recommendation engine', () => {
     const feedback:RecommendationFeedback[]=[{mediaKey:mediaKey(first.item),kind:'hide',item:first.item,createdAt:Date.now()}]
     expect(applyRecommendationFeedback(snapshot,feedback).map((entry)=>entry.item.tmdbId)).not.toContain(2)
   })
+  it('keeps same-title media of another type when recommendation feedback is item-specific',()=>{
+    const profile=buildTasteProfile(activity())
+    const movie=candidate(206,{title:'Shared title',type:'movie'})
+    const series=candidate(207,{title:'Shared title',type:'series'})
+    const snapshot=rankCandidates([movie,series],profile,activity(),[],'for-you')
+    const feedback:RecommendationFeedback[]=[{mediaKey:mediaKey(movie.item),kind:'not-interested',item:movie.item,createdAt:Date.now()}]
+
+    expect(mediaKey(movie.item)).not.toBe(mediaKey(series.item))
+    expect(applyRecommendationFeedback(snapshot,feedback).map((entry)=>mediaKey(entry.item))).toEqual([mediaKey(series.item)])
+  })
   it('weights recent activity more than older recent activity', () => {
     const other = {...sciFi,id:'older',tmdbId:3,genreIds:[35]}
     const profile = buildTasteProfile(activity([], [sciFi, other]))
