@@ -708,6 +708,9 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   const animeContinuationResponses: string[] = []
   let animeMovieContinuationFailuresRemaining = 0
   await page.route('https://api.ids.moe/**', (route) => route.fulfill({ json: {} }))
+  // Avoid a live YouTube fallback fetch from trailer metadata enrichment; this
+  // scenario is synthetic and Safari reports the cross-origin probe as a page error.
+  await page.route('https://www.youtube.com/results?**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }))
   await page.route('https://api.themoviedb.org/**', async (route) => {
     const requestUrl = new URL(route.request().url())
     tmdbRequestPaths.add(requestUrl.pathname)
@@ -975,6 +978,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
     await expect(contentTypeControls).toBeHidden()
   }
   await selectOnlyContentType('Movies')
+  await expect(contentTypeSummary).toHaveAttribute('aria-label', 'Content types: Movies')
   await expect.poll(() => tmdbResponsePaths.has('/3/trending/movie/week')).toBe(true)
   await expect(page.getByRole('heading', { name: /Settle in,/ })).toBeVisible()
   const colourSection = page.locator('.discover-colors')
@@ -1471,8 +1475,27 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await pickerDialog.getByRole('button', { name: 'Spin again', exact: true }).click()
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster > img').getAttribute('src')).not.toBe(modalPickerPoster)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    const target = window as Window & { __pickerClosingPromise?: Promise<boolean> }
+    target.__pickerClosingPromise = new Promise<boolean>((resolve) => {
+      const backdrop = document.querySelector('.discover-picker-backdrop')
+      if (!backdrop) return resolve(false)
+      const observer = new MutationObserver(() => {
+        if (backdrop.classList.contains('is-closing')) {
+          observer.disconnect()
+          resolve(true)
+        }
+      })
+      observer.observe(backdrop, { attributes: true, attributeFilter: ['class'] })
+    })
+  })
   await page.keyboard.press('Escape')
-  await expect(page.locator('.discover-picker-backdrop')).toHaveClass(/is-closing/)
+  const pickerStartedClosing = await page.evaluate(async () => {
+    const target = window as Window & { __pickerClosingPromise?: Promise<boolean> }
+    return await target.__pickerClosingPromise
+  })
+  expect(pickerStartedClosing, 'Escape should start the picker exit transition').toBe(true)
+  await page.clock.runFor(200)
   await expect(pickerDialog).toHaveCount(0)
   await expect(surpriseButton).toBeFocused()
   await expect(heroSpotlight).toHaveAttribute('data-title', startingHeroTitle!)
@@ -2033,6 +2056,10 @@ test('Discovery remains correctly composed across Web and Tauri screen sizes', a
       && spotlight.getBoundingClientRect().bottom <= trending.getBoundingClientRect().top)
   })
   expect(calendarLeadsEditorialFlow, 'the reference flow starts with Calendar, followed by Tonight and OR TRY').toBe(true)
+  const tastePicker = page.locator('.discover-refine')
+  const firstCatalog = page.locator('.discover-shelf--top-rated, .media-row--ranked').first()
+  await expect(tastePicker, 'Discovery should load its taste picker before measuring the catalog order').toBeVisible({ timeout: 15_000 })
+  await expect(firstCatalog, 'Discovery should load at least one recommendation catalog before measuring the calendar order').toBeVisible({ timeout: 15_000 })
   const calendarFlow = await page.evaluate(() => {
     const calendar = document.querySelector<HTMLElement>('.discover-calendar')
     const tastePicker = document.querySelector<HTMLElement>('.discover-refine')
