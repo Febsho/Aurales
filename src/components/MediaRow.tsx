@@ -184,6 +184,7 @@ function MediaRow({ title, items, layout = 'poster', showAllPath, showAllItems, 
     updateScrollEdges()
     window.setTimeout(() => {
       if (scrollTargetRef.current === target) scrollTargetRef.current = null
+      updateScrollEdges()
     }, 450)
   }
 

@@ -4895,13 +4895,13 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
      cinematic sizing path. Cap both sizing variables on phones so the rank
      gutter and poster shrink together instead of leaving 200px artwork after
      ordinary poster shelves have already become compact. */
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-row-card-slot > button {
+  [data-home-shelves] .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(10.5rem, 42vw, 11.25rem) !important;
     --ranked-card-height: clamp(10.5rem, 42vw, 11.25rem) !important;
     width: var(--home-phone-poster-width) !important;
   }
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked .media-rank { display: none; }
-  html[data-runtime-platform="web"] [data-home-shelves] .media-row--ranked [data-hero-viewport] {
+  [data-home-shelves] .media-row--ranked .media-rank { display: none; }
+  [data-home-shelves] .media-row--ranked [data-hero-viewport] {
     width: 100% !important; height: auto !important; margin-left: 0 !important; aspect-ratio: 2 / 3;
   }
 

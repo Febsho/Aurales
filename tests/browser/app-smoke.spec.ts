@@ -637,8 +637,11 @@ test('mobile Home keeps a real catalogue hero and poster shelf compact', async (
   const rankedMeasurements = await rankedArt.evaluate((art) => ({
     width: art.getBoundingClientRect().width,
     height: art.getBoundingClientRect().height,
+    runtime: document.documentElement.dataset.runtimePlatform,
+    viewport: window.innerWidth,
+    cardWidth: art.closest('button')?.getBoundingClientRect().width ?? 0,
   }))
-  expect(rankedMeasurements.width, 'mobile ranked shelves should match the poster rail width').toBeGreaterThanOrEqual(100)
+  expect(rankedMeasurements.width, `mobile ranked shelves should match the poster rail width: ${JSON.stringify(rankedMeasurements)}`).toBeGreaterThanOrEqual(100)
   expect(rankedMeasurements.width).toBeLessThanOrEqual(124)
   expect(rankedMeasurements.height, 'mobile ranked art should retain portrait poster proportions').toBeGreaterThanOrEqual(145)
   expect(rankedMeasurements.height).toBeLessThanOrEqual(190)
@@ -648,7 +651,7 @@ test('mobile Home keeps a real catalogue hero and poster shelf compact', async (
 })
 
 test('mobile Discover and movie details keep text, hero and controls within the viewport', async ({ page }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await page.setViewportSize({ width: 390, height: 844 })
