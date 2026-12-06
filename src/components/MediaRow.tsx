@@ -144,9 +144,13 @@ function MediaRow({ title, items, layout = 'poster', showAllPath, showAllItems, 
     const element = scrollRef.current
     if (!element) return
     const maxScroll = Math.max(0, element.scrollWidth - element.clientWidth)
+    // Keep the edge controls in sync with the requested smooth-scroll target
+    // while WebKit is still animating the track. Safari can delay its final
+    // scroll event until after the visual motion has settled.
+    const position = scrollTargetRef.current ?? element.scrollLeft
     // iOS Safari can leave a fractional 1–2 px remainder after scroll-snap.
     // Treat that as the edge so the arrow does not invite a no-op tap.
-    const next = { left: element.scrollLeft > 2, right: element.scrollLeft < maxScroll - 2 }
+    const next = { left: position > 2, right: position < maxScroll - 2 }
     setScrollEdges((current) => current.left === next.left && current.right === next.right ? current : next)
   }, [])
 
@@ -185,7 +189,7 @@ function MediaRow({ title, items, layout = 'poster', showAllPath, showAllItems, 
     window.setTimeout(() => {
       if (scrollTargetRef.current === target) scrollTargetRef.current = null
       updateScrollEdges()
-    }, 450)
+    }, 900)
   }
 
   const handleRowWheel = (event: React.WheelEvent<HTMLDivElement>) => {

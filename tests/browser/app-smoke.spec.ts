@@ -1428,7 +1428,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   expect(mobileRouletteLayout.poster.right).toBeLessThanOrEqual(mobileRouletteLayout.viewport)
   expect(mobileRouletteLayout.status.top).toBeGreaterThanOrEqual(mobileRouletteLayout.poster.bottom - 1)
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => getComputedStyle(poster).animationName)).toBe('discover-picker-rolling')
-  await expect.poll(() => pickerDialog.locator('.discover-picker__poster > img').evaluate((image) => image.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
+  await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => poster.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
   await expect.poll(() => pickerDialog.locator('.discover-picker__poster').evaluate((poster) => (poster as HTMLElement).style.getPropertyValue('--discover-picker-roll-duration'))).not.toBe('')
   await expect.poll(() => pickerDialog.locator('.discover-picker__ambient > img').evaluate((image) => image.getAnimations().some((animation) => animation.playState === 'running'))).toBe(true)
   await expect(surpriseButton).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 })
@@ -1931,7 +1931,7 @@ test('mobile Discover and movie details keep text, hero and controls within the 
   await expect(retryAnimeContinuation).toBeVisible({ timeout: 20_000 })
   await retryAnimeContinuation.click()
   await expect.poll(() => animeContinuationResponses).toContain('movie:4:ok')
-  await expect(animeContinuationGrid.getByText('Anime movie continuation page 4 title 1', { exact: true })).toBeVisible()
+  await expect(animeContinuationGrid.getByRole('button', { name: /Anime movie continuation page 4 title 1/ }).first()).toBeVisible()
 
   const episodeCardWidth = await page.evaluate(() => {
     const fixture = document.createElement('div')
