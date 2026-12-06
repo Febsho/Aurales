@@ -115,7 +115,8 @@ describe('cinematic detail responsive and scroll contracts', () => {
     const settingsSource = readFileSync(new URL('../../pages/SettingsPage.tsx', import.meta.url), 'utf8')
     expect(mediaCardSource).toContain('useAppStore((s) => s.homeCardAnimations) && !isMobileWebViewport()')
     expect(mediaRowSource).toContain('cinematicExpand={cinematicExpand && homeCardAnimations && !fixedHome && !isMobileWebViewport()}')
-    expect(mediaRowSource).toContain('element.scrollLeft < maxScroll - 2')
+    expect(mediaRowSource).toContain('const position = scrollTargetRef.current ?? element.scrollLeft')
+    expect(mediaRowSource).toContain('position < maxScroll - 2')
     expect(settingsSource).toContain('{!mobileWeb && <SettingRow label="Card focus animations"')
   })
 
