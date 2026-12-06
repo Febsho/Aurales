@@ -7090,7 +7090,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   .discover-page .media-row--ranked .media-row-card-slot { width: var(--discover-phone-poster-width) !important; }
   .discover-page .media-row--ranked .media-row-card-slot > button { width: 100% !important; }
   .discover-page .media-row--ranked [data-hero-viewport] { width: 100% !important; }
-  html[data-runtime-platform="web"] .discover-page .media-row--ranked .media-row-card-slot > button {
+  .discover-page .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(12rem, 57vw, 15rem) !important;
     --ranked-card-height: clamp(12rem, 57vw, 15rem) !important;
   }
