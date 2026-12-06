@@ -7027,6 +7027,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
 
 @media (max-width: 700px) {
   html[data-runtime-platform="web"] .discover-page .media-row-card-slot > button { transform: none !important; }
+  .discover-page { --discover-phone-poster-width: clamp(6.5rem, 29vw, 7.75rem); }
   .discover-page .media-row > div:first-child button[aria-label^="Scroll "] { width: 44px; height: 44px; flex: 0 0 44px; }
   .discover-page { --discover-gutter: .9rem; padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   .discover-refine, .discover-genres, .discover-binge { width: calc(100% - 2 * var(--discover-gutter)); margin-inline: var(--discover-gutter); }
@@ -7084,9 +7085,11 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
   .discover-page .media-row .cinematic-row-track { gap: .55rem !important; }
   /* Match the reference's three-across mobile poster rhythm while keeping
      horizontal rails easy to browse with touch. */
-  .discover-page .media-row--poster .cinematic-row-track > .media-row-card-slot { width: clamp(8rem, 38vw, 10rem); }
-  .discover-page .media-row--poster:not(.cinematic-media-row) .media-row-card-slot { width: clamp(8rem, 38vw, 10rem); }
-  .discover-page .media-row--ranked .cinematic-row-track > .media-row-card-slot { width: clamp(8rem, 38vw, 10rem) !important; }
+  .discover-page .media-row--poster .cinematic-row-track > .media-row-card-slot { width: var(--discover-phone-poster-width); }
+  .discover-page .media-row--poster:not(.cinematic-media-row) .media-row-card-slot { width: var(--discover-phone-poster-width); }
+  .discover-page .media-row--ranked .media-row-card-slot { width: var(--discover-phone-poster-width) !important; }
+  .discover-page .media-row--ranked .media-row-card-slot > button { width: 100% !important; }
+  .discover-page .media-row--ranked [data-hero-viewport] { width: 100% !important; }
   html[data-runtime-platform="web"] .discover-page .media-row--ranked .media-row-card-slot > button {
     --cinematic-special-height: clamp(12rem, 57vw, 15rem) !important;
     --ranked-card-height: clamp(12rem, 57vw, 15rem) !important;
@@ -7143,7 +7146,7 @@ html[data-nav="sidebar-overlay"] .detail-sticky-header {
 @media (min-width: 701px) {
   .discover-refine { width: calc(100% - 2 * var(--discover-gutter, 1.5rem)); max-width: 74rem; }
   .discover-taste-picks { gap: .8rem 1rem; }
-  .discover-taste-pick__poster { width: 100%; max-width: none; }
+  .discover-taste-pick__poster { width: min(100%, 9rem); max-width: 9rem; }
 }
 
 @media (min-width: 900px) {

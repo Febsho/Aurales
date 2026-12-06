@@ -878,7 +878,7 @@ export default function DiscoverPage() {
   // silently reuse results fetched for the previous query.
   const discoveryPrefsKey = opaqueScope(prefsSignature(prefs))
   const discoveryQueryKey = `${preferenceKey}-${discoveryPrefsKey}-${contentTypeKey}`
-  useEffect(() => { setSelectedPosterColor('all') }, [tab, discoveryQueryKey])
+  useEffect(() => { setSelectedPosterColor('all') }, [tab])
   const continuationScope = `${contentTypeKey}:${discoveryQueryKey}`
   useEffect(() => {
     moreToDiscoverScopeRef.current = continuationScope

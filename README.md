@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/Febsho/Aurales/releases/latest">
-    <img src="https://img.shields.io/badge/Download-v0.6.0-ffffff?style=for-the-badge&logo=github&logoColor=black" alt="Download Aurales" />
+    <img src="https://img.shields.io/badge/Download-v0.6.1-ffffff?style=for-the-badge&logo=github&logoColor=black" alt="Download Aurales" />
   </a>
 </p>
 
@@ -488,7 +488,7 @@ More information is available in [`RUST_CORE_ARCHITECTURE.md`](./RUST_CORE_ARCHI
 
 The latest release is:
 
-## Aurales v0.6.0
+## Aurales v0.6.1
 
 **[Download from GitHub Releases](https://github.com/Febsho/Aurales/releases/latest)**
 
@@ -508,7 +508,7 @@ Available for:
 The recommended Windows package is the NSIS installer:
 
 ```text
-Aurales_0.6.0_x64-setup.exe
+Aurales_0.6.1_x64-setup.exe
 ```
 
 The MSI package is also available for managed installations.
@@ -522,13 +522,13 @@ The MSI package is also available for managed installations.
 Download:
 
 ```text
-Aurales_0.6.0_amd64.flatpak
+Aurales_0.6.1_amd64.flatpak
 ```
 
 Install:
 
 ```bash
-flatpak install --user ./Aurales_0.5.5_amd64.flatpak
+flatpak install --user ./Aurales_0.6.1_amd64.flatpak
 ```
 
 Run:
@@ -542,19 +542,19 @@ flatpak run com.aurales.app
 Download:
 
 ```text
-Aurales_0.6.0_amd64.AppImage
+Aurales_0.6.1_amd64.AppImage
 ```
 
 Make it executable:
 
 ```bash
-chmod +x Aurales_0.5.5_amd64.AppImage
+chmod +x Aurales_0.6.1_amd64.AppImage
 ```
 
 Run:
 
 ```bash
-./Aurales_0.5.5_amd64.AppImage
+./Aurales_0.6.1_amd64.AppImage
 ```
 
 The AppImage bundles the required media components including:
@@ -570,6 +570,19 @@ so separate media packages are normally unnecessary.
 
 
 
+
+# v0.6.1
+
+Version 0.6.1 improves the responsive poster workflow, Discovery, and mobile web playback.
+
+* Keep poster layout sizing consistent after preference changes, including compact mobile shelves.
+* Refresh Discovery recommendations and responsive layouts while preserving item identity across movies and series.
+* Improve web playback fallback for media formats that need browser-side conversion.
+* Refine settings and artwork handling across desktop and web.
+
+See the full release notes on the **[v0.6.1 release page](https://github.com/Febsho/Aurales/releases/tag/v0.6.1)**.
+
+---
 
 # v0.6.0
 
